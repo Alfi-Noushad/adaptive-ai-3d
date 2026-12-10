@@ -12,7 +12,7 @@ class MeshServiceError(RuntimeError):
 
 
 class MeshClient:
-    def __init__(self, base_url: str = MESH_SERVICE_URL, timeout: float = 120.0):
+    def __init__(self, base_url: str = MESH_SERVICE_URL, timeout: float = 600.0):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 

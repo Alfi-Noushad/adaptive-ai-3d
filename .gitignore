@@ -42,3 +42,10 @@ yolo11n.pt
 storage/uploads/*
 #mesh files
 storage/
+logs/
+
+# Downloaded reconstruction model sources, weights, and isolated environments
+AI/reconstruction/providers/*/
+AI/reconstruction/.venvs/
+AI/reconstruction/model-cache/
+AI/reconstruction/.toolchains/

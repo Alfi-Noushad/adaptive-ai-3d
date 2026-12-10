@@ -44,6 +44,7 @@ export interface AuthData {
 
 export interface UploadData {
   project_id?: string | number
+  job_id?: string
   id?: string | number
   project?: BackendProjectSummary
 }

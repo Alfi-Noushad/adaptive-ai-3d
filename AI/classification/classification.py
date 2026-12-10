@@ -17,6 +17,7 @@ DEFAULT_CATEGORIES = [
     "table",
     "keyboard",
     "mouse",
+    "cat",
     "backpack",
     "book",
 ]

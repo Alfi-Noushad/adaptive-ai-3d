@@ -101,6 +101,22 @@ All cross-service communication (schemas, endpoints, response format) is governe
 
 ## Getting Started
 
+### Run the connected local application
+
+From the repository root, run `./run_app.sh`. It starts the frontend, backend,
+AI pipeline service, and mesh service together; open <http://localhost:5173>,
+create an account, then upload an image. The processing page follows the job and
+opens the result when the optimized mesh is ready. Use `Ctrl+C` to stop all four
+services. Logs are written to `logs/`.
+
+If Python or frontend dependencies are missing, run `./run_app.sh --setup` once.
+To prepare the catalog model environments, run `./run_app.sh --setup-models`;
+this may download large model dependencies and checkpoints. Model weights may
+also download on first use, and CUDA-backed models need a working NVIDIA/CUDA
+setup. Generated meshes and run reports are saved under
+`storage/projects/<project-id>/ai/`; the optimized GLB is named
+`<generated-mesh-name>_optimized.glb` beside the source mesh.
+
 ### Prerequisites
 
 - Docker & Docker Compose
@@ -108,7 +124,7 @@ All cross-service communication (schemas, endpoints, response format) is governe
 - Python 3.11+ (for local backend/AI/mesh dev outside Docker)
 - (AI service only) NVIDIA GPU + CUDA, recommended 8GB+ VRAM for running reconstruction models
 
-### Quick Start (Docker)
+### Docker deployment
 
 ```bash
 git clone https://github.com/<org-or-username>/adaptive-ai-3d.git
@@ -117,7 +133,8 @@ cp .env.example .env      # fill in required values
 docker compose up --build
 ```
 
-This brings up: frontend, backend, AI service, mesh service, PostgreSQL, and Redis.
+The current compose file is a partial deployment configuration. For the connected
+frontend, backend, AI reconstruction, and mesh pipeline, use `./run_app.sh` above.
 
 | Service | Default URL |
 |---|---|

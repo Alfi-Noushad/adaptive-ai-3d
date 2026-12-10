@@ -13,9 +13,10 @@ function normalizeProject(project: BackendProjectSummary): ProjectSummary {
 }
 
 export const projectService = {
-  async upload(file: File, onProgress?: (percent: number) => void) {
+  async upload(file: File, onProgress?: (percent: number) => void, modelId?: string) {
     const form = new FormData()
     form.append('file', file)
+    if (modelId) form.append('model_id', modelId)
     return unwrap((await api.post<ApiEnvelope<UploadData>>('/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (event) => { if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100)) },
@@ -29,6 +30,9 @@ export const projectService = {
   },
   async get(id: string) {
     return normalizeProject(unwrap((await api.get<ApiEnvelope<BackendProjectSummary>>(`/projects/${encodeURIComponent(id)}`)).data))
+  },
+  async getJob(id: string) {
+    return unwrap((await api.get<ApiEnvelope<{ status: string; error?: string; result?: Record<string, unknown> }>>(`/jobs/${encodeURIComponent(id)}`)).data)
   },
   async promptEdit(projectId: string, prompt: string) {
     return unwrap((await api.post<ApiEnvelope<Record<string, unknown>>>('/prompt-edit', { project_id: projectId, prompt })).data)

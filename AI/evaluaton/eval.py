@@ -1,4 +1,5 @@
 from dataclasses import dataclass, asdict
+from pathlib import Path
 from typing import Any, Dict
 
 import cv2
@@ -217,7 +218,10 @@ class ImageEvaluator:
             try:
                 from ultralytics import YOLO
 
-                self._yolo = YOLO("yolo11n.pt")
+                # Resolve the checkpoint alongside this evaluator so the AI
+                # pipeline works regardless of the caller's current directory.
+                checkpoint = Path(__file__).with_name("yolo11n.pt")
+                self._yolo = YOLO(str(checkpoint if checkpoint.is_file() else "yolo11n.pt"))
 
             except ImportError:
                 raise ImportError(

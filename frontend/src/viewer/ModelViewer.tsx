@@ -9,7 +9,9 @@ function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
   gltf.scene.traverse((child) => {
     if ('material' in child && child.material) {
       const materials = Array.isArray(child.material) ? child.material : [child.material]
-      materials.forEach((material) => { if ('wireframe' in material) material.wireframe = wireframe })
+      materials.forEach((material) => {
+        if ('wireframe' in material) material.wireframe = wireframe
+      })
     }
   })
   return <primitive object={gltf.scene} />
@@ -17,31 +19,56 @@ function Model({ url, wireframe }: { url: string; wireframe: boolean }) {
 
 export default function ModelViewer({ url }: { url?: string }) {
   const [wireframe, setWireframe] = useState(false)
+  const [autoRotate, setAutoRotate] = useState(false)
   const [resetKey, setResetKey] = useState(0)
   const [fullscreen, setFullscreen] = useState(false)
+
   return (
-    <section className={fullscreen ? 'fixed inset-3 z-50 rounded-xl border border-border bg-card p-3 shadow-2xl' : 'overflow-hidden rounded-xl border border-border bg-card'}>
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-medium"><FiBox /> 3D preview</div>
-        <div className="flex gap-1">
-          <Button size="sm" variant={wireframe ? 'secondary' : 'ghost'} onClick={() => setWireframe((value) => !value)}>Wireframe</Button>
-          <Button size="icon" variant="ghost" onClick={() => setResetKey((value) => value + 1)} aria-label="Reset camera"><FiRotateCcw /></Button>
-          <Button size="icon" variant="ghost" onClick={() => setFullscreen((value) => !value)} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}><FiMaximize2 /></Button>
+    <section className={fullscreen
+      ? 'fixed inset-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-950 shadow-2xl'
+      : 'overflow-hidden rounded-2xl border border-white/10 bg-slate-950 shadow-sm'}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-slate-950 px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-indigo-400/15 text-indigo-300"><FiBox className="h-4 w-4" /></span>
+          <div>
+            <h2 className="text-sm font-semibold text-white">3D model</h2>
+            <p className="text-xs text-slate-400">Drag to orbit · Scroll to zoom</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
+          <Button size="sm" variant={wireframe ? 'secondary' : 'ghost'} className="text-slate-200 hover:text-white" onClick={() => setWireframe((value) => !value)} aria-pressed={wireframe}>
+            {wireframe ? 'Solid view' : 'Wireframe'}
+          </Button>
+          <Button size="sm" variant={autoRotate ? 'secondary' : 'ghost'} className="text-slate-200 hover:text-white" onClick={() => setAutoRotate((value) => !value)} aria-pressed={autoRotate}>
+            {autoRotate ? 'Stop spin' : 'Auto rotate'}
+          </Button>
+          <Button size="icon" variant="ghost" className="text-slate-300 hover:text-white" onClick={() => setResetKey((value) => value + 1)} aria-label="Reset camera" title="Reset camera"><FiRotateCcw /></Button>
+          <Button size="icon" variant="ghost" className="text-slate-300 hover:text-white" onClick={() => setFullscreen((value) => !value)} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}><FiMaximize2 /></Button>
         </div>
       </div>
-      <div className={fullscreen ? 'h-[calc(100%-3.5rem)]' : 'h-[420px]'}>
-        <Canvas camera={{ position: [3, 2.4, 4], fov: 45 }} dpr={[1, 2]}>
-          <color attach="background" args={['#f1f5f9']} />
-          <ambientLight intensity={0.65} /><directionalLight position={[4, 5, 4]} intensity={2} />
+
+      <div className={fullscreen ? 'relative min-h-0 flex-1' : 'relative h-[min(68vh,680px)] min-h-[420px]'}>
+        <Canvas camera={{ position: [4, 2.8, 5], fov: 38 }} dpr={[1, 1.75]} shadows gl={{ antialias: true }}>
+          <color attach="background" args={['#000000']} />
+          <ambientLight intensity={0.7} />
+          <hemisphereLight args={['#ffffff', '#aab6c7', 1.15]} />
+          <directionalLight position={[5, 8, 5]} intensity={2.3} castShadow shadow-mapSize={[2048, 2048]} />
+          <directionalLight position={[-5, 3, -4]} intensity={0.85} color="#c7d2fe" />
           <Suspense fallback={null}>
-            {url ? <Bounds fit clip observe><Center><Model url={url} wireframe={wireframe} /></Center></Bounds> : <mesh><icosahedronGeometry args={[1, 1]} /><meshStandardMaterial color="#6366f1" wireframe={wireframe} /></mesh>}
-            <Environment preset="city" /><ContactShadows position={[0, -1.1, 0]} opacity={0.25} scale={6} blur={2.5} />
+            {url
+              ? <Bounds key={url} fit clip observe margin={1.25}><Center><Model url={url} wireframe={wireframe} /></Center></Bounds>
+              : null}
+            <Environment preset="studio" />
+            <ContactShadows position={[0, -0.9, 0]} opacity={0.28} scale={8} blur={2.8} far={4} />
           </Suspense>
-          <OrbitControls key={resetKey} makeDefault enableDamping />
-          <gridHelper args={[10, 10, '#cbd5e1', '#e2e8f0']} />
+          <gridHelper args={[10, 20, '#b9c4d2', '#d8dfe8']} position={[0, -0.92, 0]} />
+          <OrbitControls key={resetKey} makeDefault enableDamping dampingFactor={0.08} autoRotate={autoRotate} autoRotateSpeed={1.2} minDistance={0.5} maxDistance={100} />
         </Canvas>
+        <div className="pointer-events-none absolute bottom-4 left-4 rounded-lg border border-white/15 bg-black/65 px-3 py-2 text-xs text-white/80 shadow-sm backdrop-blur">
+          Left drag: orbit <span className="mx-1 text-white/35">·</span> Right drag: pan <span className="mx-1 text-white/35">·</span> Scroll: zoom
+        </div>
       </div>
-      {!url && <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">A generated mesh will appear here when the project report includes a mesh URL.</p>}
+      {!url && <p className="border-t border-white/10 px-5 py-3 text-xs text-slate-400">A generated mesh will appear here when the project report includes a mesh URL.</p>}
     </section>
   )
 }

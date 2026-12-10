@@ -71,6 +71,7 @@ def get_merged_project_report(project_id: int, db: Session = Depends(get_db)):
 
     ai_report = db.query(AIEvaluationReport).filter(AIEvaluationReport.project_id == project_id).first()
     mesh_report = db.query(MeshQualityReport).filter(MeshQualityReport.project_id == project_id).first()
+    source_image = db.query(Image).filter(Image.project_id == project_id).first()
     mesh_versions = db.query(GeneratedMesh).filter(
         GeneratedMesh.project_id == project_id
     ).order_by(GeneratedMesh.version.asc()).all()
@@ -90,8 +91,30 @@ def get_merged_project_report(project_id: int, db: Session = Depends(get_db)):
         if not glb_path.is_relative_to(storage_root) or not glb_path.is_file():
             preview_path = None
 
+    original_image_url = None
+    if source_image:
+        storage_root = Path(os.getenv(
+            "MESH_STORAGE_ROOT", str(Path(__file__).resolve().parents[3] / "storage")
+        )).resolve()
+        stored_image = Path(source_image.storage_path)
+        if stored_image.is_absolute():
+            try:
+                image_relative = stored_image.resolve().relative_to(storage_root)
+            except ValueError:
+                image_relative = None
+        elif stored_image.parts and stored_image.parts[0] == storage_root.name:
+            image_relative = Path(*stored_image.parts[1:])
+        else:
+            image_relative = stored_image
+        if image_relative is not None:
+            image_file = (storage_root / image_relative).resolve()
+            if image_file.is_relative_to(storage_root) and image_file.is_file():
+                original_image_url = f"/mesh-assets/{quote(image_relative.as_posix(), safe='/')}"
+
     merged_report = {
         "project_id": project_id,
+        "project": {"id": project.id, "title": project.title, "status": project.status},
+        "original_image_url": original_image_url,
         "optimized_mesh_url": preview_path,
         "ai_evaluation_report": {
             "classification": ai_report.classification if ai_report else None,

@@ -9,7 +9,7 @@ from app.models.entities import Project, GeneratedMesh, AIEvaluationReport, Mesh
 from app.services.ai_client import ai_client
 from app.services.mesh_client import mesh_client
 
-executor = ThreadPoolExecutor(max_workers=3)
+executor = ThreadPoolExecutor(max_workers=1)
 _JOB_REGISTRY: Dict[str, Dict[str, Any]] = {}
 
 def create_job(job_type: str, metadata: Optional[Dict[str, Any]] = None) -> str:
@@ -29,15 +29,15 @@ def create_job(job_type: str, metadata: Optional[Dict[str, Any]] = None) -> str:
 def get_job_status(job_id: str) -> Optional[Dict[str, Any]]:
     return _JOB_REGISTRY.get(job_id)
 
-def _execute_pipeline_sync(job_id: str, project_id: int, image_path: str):
+def _execute_pipeline_sync(job_id: str, project_id: int, image_path: str, model_id: Optional[str]):
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
-        loop.run_until_complete(_pipeline_orchestration(job_id, project_id, image_path))
+        loop.run_until_complete(_pipeline_orchestration(job_id, project_id, image_path, model_id))
     finally:
         loop.close()
 
-async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str):
+async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str, model_id: Optional[str]):
     if job_id not in _JOB_REGISTRY:
         return
 
@@ -47,14 +47,22 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str)
     db = SessionLocal()
     try:
         # 1. AI Layer: Classification & Selection
-        ai_res = await ai_client.classify_and_select(image_path)
+        ai_res = await ai_client.classify_and_select(image_path, project_id, model_id)
+        pipeline_report = ai_res.get("pipeline_report") if isinstance(ai_res.get("pipeline_report"), dict) else {}
+        confidence_report = {
+            "confidence_prediction": ai_res.get("confidence_scores"),
+            "image_quality": pipeline_report.get("image_quality"),
+            "features": pipeline_report.get("features"),
+            "model_selection": pipeline_report.get("model_selection"),
+            "pipeline_policy": pipeline_report.get("pipeline_policy"),
+        }
         ai_rep = AIEvaluationReport(
             project_id=project_id,
             classification=ai_res.get("classification"),
             quality_score=ai_res.get("quality_score"),
             selected_model=ai_res.get("selected_model"),
             reasoning_xai=ai_res.get("reasoning_xai"),
-            confidence_scores=ai_res.get("confidence_scores")
+            confidence_scores=confidence_report
         )
         db.add(ai_rep)
 
@@ -65,16 +73,7 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str)
             or ai_res.get("mesh_reference")
         )
         if not isinstance(mesh_path, str) or not mesh_path.strip():
-            project = db.query(Project).filter(Project.id == project_id).first()
-            if project:
-                project.status = "awaiting_mesh"
-            db.commit()
-            _JOB_REGISTRY[job_id]["status"] = "Awaiting mesh"
-            _JOB_REGISTRY[job_id]["result"] = {
-                "project_id": project_id,
-                "message": "Reconstruction has not supplied a mesh path yet.",
-            }
-            return
+            raise RuntimeError("AI pipeline completed without returning a generated mesh path.")
 
         # 3. Mesh Layer: evaluate, conditionally repair, then optimize.
         mesh_res = await mesh_client.evaluate_repair_optimize(mesh_path)
@@ -109,7 +108,15 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str)
             topology_grade=mesh_res.get("topology_grade"),
             defect_list=mesh_res.get("defect_list"),
             repair_actions_taken=mesh_res.get("repair_actions_taken"),
-            optimization_stats=mesh_res.get("optimization_stats")
+            optimization_stats={
+                **(mesh_res.get("optimization_stats") if isinstance(mesh_res.get("optimization_stats"), dict) else {}),
+                "evaluation": {
+                    "scores": mesh_res.get("quality_scores"),
+                    "initial_analysis": mesh_res.get("initial_analysis"),
+                    "optimized_analysis": mesh_res.get("optimized_analysis"),
+                    "defect_report": mesh_res.get("defect_report"),
+                },
+            }
         )
         db.add(mesh_rep)
 
@@ -125,6 +132,7 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str)
         _JOB_REGISTRY[job_id]["result"] = {
             "project_id": project_id,
             "selected_model": ai_res.get("selected_model"),
+            "mesh_path": mesh_path,
             "topology_grade": mesh_res.get("topology_grade"),
             "optimized_mesh_path": mesh_res.get("optimized_mesh_path"),
             "preview_mesh_path": preview_export.get("export_path"),
@@ -142,5 +150,5 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str)
         db.close()
         _JOB_REGISTRY[job_id]["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-def dispatch_pipeline(job_id: str, project_id: int, image_path: str):
-    executor.submit(_execute_pipeline_sync, job_id, project_id, image_path)
+def dispatch_pipeline(job_id: str, project_id: int, image_path: str, model_id: Optional[str] = None):
+    executor.submit(_execute_pipeline_sync, job_id, project_id, image_path, model_id)

@@ -1,0 +1,186 @@
+{
+  "classification": {
+    "category": "chair",
+    "source": "command_line"
+  },
+  "image_quality": {
+    "resolution": 60.0,
+    "blur": 100.0,
+    "noise": 75.0,
+    "lighting": 15.75,
+    "background_complexity": 100.0,
+    "occlusion": 86.59,
+    "object_size": 100.0,
+    "object_visibility": 86.59,
+    "overall_score": 77.99
+  },
+  "features": {
+    "symmetry": 0.8990644887089729,
+    "texture_complexity": 0.39028919503117104,
+    "shape_complexity": 1.0,
+    "edge_density": 0.017584,
+    "color_distribution": {
+      "h0_s0": 0.7647786736488342,
+      "h0_s1": 0.19016888737678528,
+      "h0_s2": 0.0033653334248811007,
+      "h0_s3": 0.00017244444461539388,
+      "h1_s0": 0.019061332568526268,
+      "h1_s1": 0.0,
+      "h1_s2": 0.0,
+      "h1_s3": 0.0,
+      "h2_s0": 0.006000000052154064,
+      "h2_s1": 0.0,
+      "h2_s2": 0.0,
+      "h2_s3": 0.0,
+      "h3_s0": 0.0008675555582158267,
+      "h3_s1": 0.0,
+      "h3_s2": 0.0,
+      "h3_s3": 0.0,
+      "h4_s0": 0.008380444720387459,
+      "h4_s1": 0.0,
+      "h4_s2": 0.0,
+      "h4_s3": 0.0,
+      "h5_s0": 0.00010133333125850186,
+      "h5_s1": 0.0,
+      "h5_s2": 0.0,
+      "h5_s3": 0.0,
+      "h6_s0": 0.006193777546286583,
+      "h6_s1": 0.0,
+      "h6_s2": 0.0,
+      "h6_s3": 0.0,
+      "h7_s0": 0.0009102222393266857,
+      "h7_s1": 0.0,
+      "h7_s2": 0.0,
+      "h7_s3": 0.0
+    },
+    "object_category": "chair",
+    "visibility_score": 0.8659
+  },
+  "model_selection": {
+    "model_id": "Wonder3D",
+    "score": 0.88596,
+    "components": {
+      "geometry": 0.9798849999999999,
+      "texture": 0.8651445975155855,
+      "detail": 0.9199999999999999,
+      "speed": 0.599045,
+      "category": 1.0,
+      "resource": 0.85
+    },
+    "explanation": "Ranked for category=chair, complexity=1.00, visibility=0.87; component scores are exposed for review.",
+    "available_in_runtime": false,
+    "rankings": [
+      {
+        "model_id": "Wonder3D",
+        "score": 0.88596,
+        "components": {
+          "geometry": 0.9798849999999999,
+          "texture": 0.8651445975155855,
+          "detail": 0.9199999999999999,
+          "speed": 0.599045,
+          "category": 1.0,
+          "resource": 0.85
+        },
+        "explanation": "Ranked for category=chair, complexity=1.00, visibility=0.87; component scores are exposed for review.",
+        "available_in_runtime": false
+      },
+      {
+        "model_id": "Stable Fast 3D",
+        "score": 0.859428,
+        "components": {
+          "geometry": 0.9098849999999999,
+          "texture": 0.6651445975155855,
+          "detail": 0.88,
+          "speed": 0.920955,
+          "category": 1.0,
+          "resource": 0.75
+        },
+        "explanation": "Ranked for category=chair, complexity=1.00, visibility=0.87; component scores are exposed for review.",
+        "available_in_runtime": false
+      },
+      {
+        "model_id": "TripoSR",
+        "score": 0.850975,
+        "components": {
+          "geometry": 0.8498849999999999,
+          "texture": 0.9548554024844145,
+          "detail": 0.75,
+          "speed": 0.850955,
+          "category": 1.0,
+          "resource": 0.65
+        },
+        "explanation": "Ranked for category=chair, complexity=1.00, visibility=0.87; component scores are exposed for review.",
+        "available_in_runtime": false
+      },
+      {
+        "model_id": "Hunyuan3D",
+        "score": 0.837025,
+        "components": {
+          "geometry": 0.9701150000000001,
+          "texture": 0.6251445975155855,
+          "detail": 1.0,
+          "speed": 0.549045,
+          "category": 1.0,
+          "resource": 0.7
+        },
+        "explanation": "Ranked for category=chair, complexity=1.00, visibility=0.87; component scores are exposed for review.",
+        "available_in_runtime": false
+      }
+    ],
+    "selection_scope": "no_runnable_catalog_models"
+  },
+  "pipeline_policy": {
+    "preprocessing_required": false,
+    "background_removal_required": false,
+    "enhancement_required": false,
+    "reconstruction_model": "Wonder3D",
+    "optimization_enabled": true,
+    "texture_enhancement_required": false,
+    "score_components": {
+      "quality": 77.99,
+      "visibility": 0.8659,
+      "texture_complexity": 0.39028919503117104,
+      "shape_complexity": 1.0
+    },
+    "explanations": [
+      "Optimization is requested as a Mesh-layer flag because image-derived shape or texture complexity is high."
+    ]
+  },
+  "confidence_prediction": {
+    "overall_confidence": 0.7585,
+    "geometry_confidence": 0.8025,
+    "texture_confidence": 0.7578,
+    "completeness_score": 0.6554,
+    "estimated_reliability": 0.6527,
+    "factors": {
+      "image_quality": 0.7799,
+      "visibility": 0.8659,
+      "resolution": 0.6,
+      "blur_quality": 1.0,
+      "noise_quality": 0.75,
+      "model_fit": 0.886,
+      "texture_complexity": 0.3903,
+      "shape_complexity": 1.0,
+      "adapter_signals_used": 0.0
+    },
+    "explanations": [
+      "Geometry confidence combines image quality, resolution, blur, visibility, and model fit (0–1 normalized).",
+      "Texture confidence combines image quality, resolution, noise, visibility, and model fit (0–1 normalized).",
+      "Completeness is estimated from visibility, model fit, and shape complexity; it is not a topology measurement.",
+      "Estimated reliability discounts high image-derived shape and texture complexity.",
+      "No reconstruction adapter signals were supplied; these are pre-generation estimates."
+    ]
+  },
+  "mesh_generation": {
+    "mesh_path": "ai-task-results/simple-chair/simple-mesh.glb",
+    "is_pretrained_model": false,
+    "vertices": 18432,
+    "faces": 36860,
+    "watertight": true,
+    "note": "Quick procedural 2.5D relief mesh; no pretrained model or CUDA build was used.",
+    "selection_reference": "Wonder3D",
+    "status": "success",
+    "used_fallback": false,
+    "actual_generator": "procedural_2_5d_image_relief"
+  }
+}

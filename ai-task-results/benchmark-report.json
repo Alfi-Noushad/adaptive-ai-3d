@@ -1,0 +1,44 @@
+{
+  "records": [
+    {
+      "model_id": "TripoSR",
+      "mesh_path": "/home/lenovo/ML/adaptive-ai-3d/ai-task-results/models/triposr/0/mesh.glb",
+      "inference_time_ms": 103072.62138699843,
+      "mesh_quality": null,
+      "texture_quality": null,
+      "confidence": null,
+      "polygon_count": null,
+      "completeness": null,
+      "memory_usage_mb": null
+    }
+  ],
+  "report": {
+    "sample_count": 1,
+    "status": "ready",
+    "model_comparisons": [
+      {
+        "model_id": "TripoSR",
+        "sample_count": 1,
+        "metrics": {
+          "inference_time_ms": {
+            "mean": 103072.62138699843,
+            "min": 103072.62138699843,
+            "max": 103072.62138699843,
+            "n": 1
+          }
+        }
+      }
+    ],
+    "metric_sources": {
+      "mesh_quality": "Mesh layer evaluation result supplied by caller",
+      "polygon_count": "Mesh layer metadata supplied by caller",
+      "inference_time_ms": "Reconstruction adapter telemetry",
+      "memory_usage_mb": "Runtime telemetry",
+      "texture_quality": "Caller-provided evaluation",
+      "confidence": "AI confidence evaluator",
+      "completeness": "Caller-provided evaluation"
+    },
+    "message": "Aggregated supplied benchmark measurements."
+  },
+  "failures": []
+}

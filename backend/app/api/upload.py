@@ -9,14 +9,18 @@ from app.jobs.queue import create_job, dispatch_pipeline
 from app.core.response import api_response
 
 router = APIRouter(tags=["Upload & Ingestion"])
+MODEL_IDS = {"Wonder3D", "TripoSR", "Stable Fast 3D", "Hunyuan3D"}
 
 @router.post("/upload")
 def upload_image_pipeline(
     file: UploadFile = File(...),
     title: Optional[str] = Form("Untitled Mesh Project"),
     user_id: Optional[int] = Form(1),
+    model_id: Optional[str] = Form(None),
     db: Session = Depends(get_db)
 ):
+    if model_id is not None and model_id not in MODEL_IDS:
+        raise HTTPException(status_code=422, detail="Unsupported reconstruction model.")
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         user = db.query(User).first()
@@ -49,7 +53,7 @@ def upload_image_pipeline(
     db.refresh(image_record)
 
     job_id = create_job("image_reconstruction", {"project_id": project.id, "image_id": image_record.id})
-    dispatch_pipeline(job_id, project.id, image_record.storage_path)
+    dispatch_pipeline(job_id, project.id, image_record.storage_path, model_id)
 
     return api_response(
         status="success",

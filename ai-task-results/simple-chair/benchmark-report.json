@@ -1,0 +1,19 @@
+{
+  "records": [],
+  "report": {
+    "sample_count": 0,
+    "status": "awaiting_measurements",
+    "model_comparisons": [],
+    "metric_sources": {
+      "mesh_quality": "Mesh layer evaluation result supplied by caller",
+      "polygon_count": "Mesh layer metadata supplied by caller",
+      "inference_time_ms": "Reconstruction adapter telemetry",
+      "memory_usage_mb": "Runtime telemetry",
+      "texture_quality": "Caller-provided evaluation",
+      "confidence": "AI confidence evaluator",
+      "completeness": "Caller-provided evaluation"
+    },
+    "message": "No benchmark records were supplied. Run reconstruction models and provide their measurements plus Mesh-layer evaluation results to compare models."
+  },
+  "failures": []
+}
