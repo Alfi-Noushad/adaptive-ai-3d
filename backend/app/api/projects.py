@@ -11,7 +11,7 @@ from app.services.mesh_client import mesh_client, MeshServiceError
 from app.database.session import get_db
 from app.models.entities import (
     Project, Image, GeneratedMesh, AIEvaluationReport,
-    MeshQualityReport, Recommendation, Feedback, PromptEdit, ExportJob
+    MeshQualityReport, Recommendation, Feedback, PromptEdit, ExportJob, Log
 )
 from app.core.response import api_response
 
@@ -221,24 +221,37 @@ def get_recommendations(project_id: int, db: Session = Depends(get_db)):
         data=data
     )
 
-@router.post("/export/{format}")
-async def request_mesh_export(format: str, project_id: int, db: Session = Depends(get_db)):
-    valid_formats = {"glb"}
-    if format.lower() not in valid_formats:
-        raise HTTPException(status_code=400, detail=f"Unsupported format '{format}'. Mesh export currently supports GLB.")
-
+def _latest_project_mesh(project_id: int, db: Session) -> GeneratedMesh:
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
     mesh = db.query(GeneratedMesh).filter(
         GeneratedMesh.project_id == project_id
     ).order_by(GeneratedMesh.version.desc()).first()
     if not mesh:
-        raise HTTPException(status_code=409, detail="This project does not have a generated mesh to export yet.")
+        raise HTTPException(status_code=409, detail="This project does not have a generated mesh yet.")
+    return mesh
+
+
+@router.post(
+    "/export/{format}",
+    summary="Request a mesh export",
+    description="For format=blender, relays Blender project generation to the Mesh layer and tracks it in export_jobs.",
+)
+async def request_mesh_export(format: str, project_id: int, db: Session = Depends(get_db)):
+    export_format = format.lower()
+    if export_format not in {"glb", "blender"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported format '{format}'. Backend export currently supports GLB and Blender.",
+        )
+
+    mesh = _latest_project_mesh(project_id, db)
 
     export_record = ExportJob(
         project_id=project_id,
-        export_format=format.upper(),
+        export_format=export_format.upper(),
         status="running"
     )
     db.add(export_record)
@@ -246,7 +259,10 @@ async def request_mesh_export(format: str, project_id: int, db: Session = Depend
     db.refresh(export_record)
 
     try:
-        result = await mesh_client.export_mesh(mesh.storage_path, format.lower())
+        if export_format == "blender":
+            result = await mesh_client.export_blender(mesh.storage_path)
+        else:
+            result = await mesh_client.export_mesh(mesh.storage_path, export_format)
     except MeshServiceError as exc:
         export_record.status = "failed"
         db.commit()
@@ -256,7 +272,7 @@ async def request_mesh_export(format: str, project_id: int, db: Session = Depend
     if not isinstance(export_path, str) or not export_path:
         export_record.status = "failed"
         db.commit()
-        raise HTTPException(status_code=502, detail="Mesh service did not return an export path")
+        raise HTTPException(status_code=502, detail="Mesh service did not return an export_path")
 
     download_url = f"/mesh-assets/{quote(export_path, safe='/')}"
     export_record.status = "completed"
@@ -264,9 +280,54 @@ async def request_mesh_export(format: str, project_id: int, db: Session = Depend
     db.commit()
     return api_response(
         status="success",
-        message=f"Mesh exported as {format.upper()}.",
-        data={"job_id": str(export_record.id), "export_job_id": export_record.id, "format": format.upper(), "status": "Completed", "download_url": download_url, "export": result}
+        message=f"Mesh exported as {export_format.upper()}.",
+        data={"job_id": str(export_record.id), "export_job_id": export_record.id, "format": export_format.upper(), "status": "Completed", "download_url": download_url, "export": result}
     )
+
+
+@router.post(
+    "/projects/{project_id}/printing",
+    summary="Request a printability report",
+    description="Relays a mesh reference to the Mesh layer and stores its report_reference in logs.context_data.",
+)
+async def request_printability_report(project_id: int, db: Session = Depends(get_db)):
+    mesh = _latest_project_mesh(project_id, db)
+
+    try:
+        result = await mesh_client.prepare_for_printing(mesh.storage_path)
+    except MeshServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    report_reference = result.get("report_reference")
+    if not isinstance(report_reference, str) or not report_reference.strip():
+        raise HTTPException(
+            status_code=502,
+            detail="Mesh service did not return a report_reference",
+        )
+
+    db.add(Log(
+        level="INFO",
+        source="MESH",
+        message="Printability report generated",
+        context_data={
+            "project_id": project_id,
+            "mesh_id": mesh.id,
+            "report_reference": report_reference,
+        },
+    ))
+    db.commit()
+
+    return api_response(
+        status="success",
+        message="Printability report generated",
+        data={
+            "project_id": project_id,
+            "mesh_id": mesh.id,
+            "report_reference": report_reference,
+            "report": result,
+        },
+    )
+
 
 @router.get("/export/{job_id}/status")
 def get_export_status(job_id: str, db: Session = Depends(get_db)):
