@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FiImage, FiLoader, FiUploadCloud, FiX } from 'react-icons/fi'
+import { FiLoader, FiUploadCloud, FiX } from 'react-icons/fi'
 import { Button } from '../components/ui/Button'
 import { projectService } from '../services/projectService'
+import { benchmarkService } from '../services/benchmarkService'
 
 const maxBytes = 15 * 1024 * 1024
 const accepted = ['image/png', 'image/jpeg', 'image/webp']
@@ -15,8 +16,19 @@ export default function UploadPage() {
   const [dragging, setDragging] = useState(false)
   const [modelId, setModelId] = useState('auto')
   const [imagePreview, setImagePreview] = useState('')
+  const [modelAvailability, setModelAvailability] = useState<Record<string, { available: boolean; reason: string }>>({})
   const input = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  useEffect(() => {
+    benchmarkService.getModels()
+      .then((report) => setModelAvailability(Object.fromEntries(
+        report.models.map((model) => [model.model_id, {
+          available: model.available,
+          reason: model.reason,
+        }]),
+      )))
+      .catch(() => setModelAvailability({}))
+  }, [])
   useEffect(() => {
     if (!file) {
       setImagePreview('')
@@ -57,9 +69,21 @@ export default function UploadPage() {
       <p className="mt-1 text-sm text-muted-foreground">Choose a model or let the pipeline select the highest-scoring available option for your image.</p>
       <select id="reconstruction-model" value={modelId} onChange={(event) => setModelId(event.target.value)} disabled={busy} className="mt-3 h-10 w-full rounded-md border border-border bg-background px-3 text-sm sm:max-w-md">
         <option value="auto">Automatically select (recommended)</option>
-        {reconstructionModels.map((model) => <option key={model} value={model}>{model}</option>)}
+        {reconstructionModels.map((model) => {
+          const availability = modelAvailability[model]
+          return (
+            <option key={model} value={model} disabled={availability ? !availability.available : false}>
+              {model}{availability && !availability.available ? ` — unavailable: ${availability.reason}` : ''}
+            </option>
+          )
+        })}
       </select>
       {modelId !== 'auto' && <p className="mt-2 text-xs text-muted-foreground">The selected model must be installed and supported by this machine’s current runtime.</p>}
+      {modelId !== 'auto' && modelAvailability[modelId] && !modelAvailability[modelId].available && (
+        <p className="mt-2 text-xs text-red-600">
+          This model is currently unavailable: {modelAvailability[modelId].reason}. Automatic selection or a runnable model is recommended.
+        </p>
+      )}
     </section>
     <div className="mt-5 flex justify-end"><Button onClick={upload} disabled={!file || busy}>{busy && <FiLoader className="animate-spin" />}{busy ? 'Uploading…' : 'Upload and continue'}</Button></div>
   </div>

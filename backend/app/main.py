@@ -13,6 +13,7 @@ from app.api.analyze import router as analyze_router
 from app.api.upload import router as upload_router
 from app.api.projects import router as projects_router
 from app.api.jobs import router as jobs_router
+from app.api.benchmark import router as benchmark_router
 
 Base.metadata.create_all(bind=engine)
 
@@ -36,6 +37,7 @@ app.include_router(upload_router)
 app.include_router(projects_router)
 app.include_router(jobs_router)
 app.include_router(analyze_router)
+app.include_router(benchmark_router)
 
 # Mesh and backend containers share this directory through the compose volume.
 # Locally it resolves to the repository's storage directory, also used by Mesh.

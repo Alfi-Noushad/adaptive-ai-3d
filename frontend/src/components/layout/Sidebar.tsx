@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { FiActivity, FiBox, FiClock, FiFolder, FiSettings, FiUser, FiUpload, FiX } from 'react-icons/fi'
+import { FiActivity, FiBarChart2, FiBox, FiClock, FiFolder, FiSettings, FiUser, FiUpload, FiX } from 'react-icons/fi'
 import { cn } from '../../utils/cn'
 import { Button } from '../ui/Button'
 
@@ -8,6 +8,7 @@ const links = [
   { to: '/preview', label: '3D Preview', icon: FiBox },
   { to: '/upload', label: 'Upload', icon: FiUpload },
   { to: '/history', label: 'History', icon: FiClock },
+  { to: '/benchmark', label: 'Benchmarking', icon: FiBarChart2 },
   { to: '/profile', label: 'Profile', icon: FiUser },
   { to: '/settings', label: 'Settings', icon: FiSettings },
 ]

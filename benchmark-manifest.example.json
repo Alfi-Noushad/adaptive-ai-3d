@@ -1,0 +1,14 @@
+[
+  {
+    "object_id": "chair_001",
+    "category": "furniture",
+    "image": "dataset/images/chair_001.jpg",
+    "reference": "dataset/reference/chair_001.obj",
+    "models": [
+      "Wonder3D",
+      "TripoSR",
+      "Stable Fast 3D",
+      "Hunyuan3D"
+    ]
+  }
+]
