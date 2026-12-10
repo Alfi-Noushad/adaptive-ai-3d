@@ -191,15 +191,42 @@ def main() -> None:
                                 if adapter.availability()[0]]
         choice = ModelSelectionEngine().select(features, quality, available_model_ids=available_models)
         if args.model_id:
-            if args.model_id.casefold() not in {model.casefold() for model in available_models}:
-                parser.error(
-                    f"{args.model_id} is not available in this runtime. Install/configure its model adapter, "
-                    "or choose automatic selection."
-                )
-            selected = next(item for item in choice["rankings"]
-                            if item["model_id"].casefold() == args.model_id.casefold())
-            choice = {**selected, "rankings": choice["rankings"], "selection_scope": "user_selected",
-                      "user_selected": True, "automatic_recommendation": choice["model_id"]}
+            requested = args.model_id
+            requested_available = requested.casefold() in {
+                model.casefold() for model in available_models
+            }
+            if requested_available:
+                selected = next(item for item in choice["rankings"]
+                                if item["model_id"].casefold() == requested.casefold())
+                choice = {**selected, "rankings": choice["rankings"],
+                          "selection_scope": "user_selected",
+                          "user_selected": True,
+                          "automatic_recommendation": choice["model_id"]}
+            elif choice.get("model_id"):
+                automatic_model = choice["model_id"]
+                choice = {
+                    **choice,
+                    "selection_scope": "requested_model_unavailable_automatic_fallback",
+                    "requested_model": requested,
+                    "fallback_reason": (
+                        f"{requested} is not available in this runtime; "
+                        f"selected the highest-scoring runnable model {automatic_model}."
+                    ),
+                    "automatic_recommendation": automatic_model,
+                    "user_selected": False,
+                }
+            else:
+                choice = {
+                    **choice,
+                    "selection_scope": "no_runnable_catalog_models",
+                    "requested_model": requested,
+                    "fallback_reason": (
+                        f"{requested} is not available in this runtime and no catalog "
+                        "model is runnable."
+                    ),
+                    "automatic_recommendation": None,
+                    "user_selected": False,
+                }
         policy = AdaptivePipeline().decide(quality=quality, features=features, model_choice=choice)
         out = Path(args.output_dir)
         out.mkdir(parents=True, exist_ok=True)

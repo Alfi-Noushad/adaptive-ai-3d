@@ -48,3 +48,48 @@ export interface UploadData {
   id?: string | number
   project?: BackendProjectSummary
 }
+
+export interface BenchmarkMetricSummary {
+  mean: number | null
+  std: number | null
+  ci95_low: number | null
+  ci95_high: number | null
+  n: number
+}
+
+export interface BenchmarkModelComparison {
+  sample_count: number
+  chamfer_distance: BenchmarkMetricSummary
+  fscore_001: BenchmarkMetricSummary
+  fscore_005: BenchmarkMetricSummary
+  iou_32: BenchmarkMetricSummary
+  inference_time_ms: BenchmarkMetricSummary
+  memory_mb: BenchmarkMetricSummary
+  gpu_memory_mb: BenchmarkMetricSummary
+  failures: number
+}
+
+export interface BenchmarkReport {
+  status: string
+  seed: number
+  split_counts: Record<string, number>
+  record_count: number
+  failure_count: number
+  model_comparisons: Record<string, BenchmarkModelComparison>
+  policy_comparisons: Record<string, Record<string, string | number>>
+  learned_router: { trained_models: string[]; training_samples: number; ridge_lambda?: number }
+  records: Array<Record<string, unknown>>
+  failures: Array<Record<string, unknown>>
+  policy_test_results?: Record<string, {
+    test_chamfer: BenchmarkMetricSummary
+    test_inference_time_ms: BenchmarkMetricSummary
+    test_samples: number
+    description?: string
+  }>
+  pareto?: Array<{
+    model_id: string
+    chamfer_distance: number
+    inference_time_ms: number
+    pareto_dominated: boolean
+  }>
+}

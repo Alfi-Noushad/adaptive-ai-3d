@@ -29,6 +29,29 @@ def health():
     return {"status": "success", "data": {"service": "ai", "storage_root": str(STORAGE_ROOT)}}
 
 
+@app.get("/models/availability")
+def model_availability():
+    from reconstruction.official_adapters import all_official_adapters
+
+    models = []
+    for adapter in all_official_adapters():
+        available, reason = adapter.availability()
+        models.append({
+            "model_id": adapter.model_id,
+            "available": available,
+            "reason": reason,
+        })
+    return {
+        "status": "success",
+        "data": {
+            "models": models,
+            "runnable_model_ids": [
+                item["model_id"] for item in models if item["available"]
+            ],
+        },
+    }
+
+
 @app.post("/reconstruct")
 def reconstruct(request: ReconstructionRequest):
     supplied = Path(request.image_path)
