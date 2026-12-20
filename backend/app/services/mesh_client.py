@@ -102,5 +102,13 @@ class MeshClient:
     async def export_mesh(self, mesh_path: str, format: str = "glb") -> dict[str, Any]:
         return await self._post("/export", {"mesh_path": mesh_path, "format": format})
 
+    async def export_blender(self, mesh_path: str) -> dict[str, Any]:
+        """Ask the Mesh layer to create a Blender project for a shared mesh."""
+        return await self._post("/blender", {"mesh_path": mesh_path})
+
+    async def prepare_for_printing(self, mesh_path: str) -> dict[str, Any]:
+        """Ask the Mesh layer to analyze a shared mesh for 3D printing."""
+        return await self._post("/printing", {"mesh_path": mesh_path})
+
 
 mesh_client = MeshClient()

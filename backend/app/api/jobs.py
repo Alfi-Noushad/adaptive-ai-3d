@@ -6,7 +6,11 @@ from app.jobs.queue import get_job_status
 router = APIRouter(tags=["Pipeline jobs"])
 
 
-@router.get("/jobs/{job_id}")
+@router.get(
+    "/jobs/{job_id}",
+    summary="Get pipeline progress",
+    description="Returns job status, current stage, percentage, estimated remaining seconds, and progress logs.",
+)
 def job_status(job_id: str):
     job = get_job_status(job_id)
     if job is None:

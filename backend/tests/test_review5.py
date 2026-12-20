@@ -1,0 +1,244 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api import projects as projects_api
+from app.database.session import Base, get_db
+from app.jobs import queue
+from app.main import app
+from app.models.entities import ExportJob, GeneratedMesh, Log, Project, User
+from app.services.mesh_client import MeshClient, MeshServiceError
+
+
+@pytest.fixture
+def db_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    session_factory = sessionmaker(bind=engine)
+    session = session_factory()
+    user = User(email="review5@example.test", hashed_password="test-hash")
+    session.add(user)
+    session.flush()
+    project = Project(user_id=user.id, title="Review 5 project", status="completed")
+    session.add(project)
+    session.flush()
+    session.add(GeneratedMesh(
+        project_id=project.id,
+        mesh_type="initial",
+        version=1,
+        storage_path="projects/1/mesh.obj",
+    ))
+    session.commit()
+
+    try:
+        yield session, project.id
+    finally:
+        session.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+
+@pytest.fixture
+def client(db_session):
+    session, _ = db_session
+
+    def override_get_db():
+        yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_blender_export_is_relayed_and_tracked(client, db_session, monkeypatch):
+    _, project_id = db_session
+    calls = []
+
+    class FakeMeshClient:
+        async def export_blender(self, mesh_path):
+            calls.append(mesh_path)
+            return {"export_path": "exports/project.blend"}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/export/blender?project_id={project_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["data"]["format"] == "BLENDER"
+    assert body["data"]["status"] == "Completed"
+    assert body["data"]["download_url"] == "/mesh-assets/exports/project.blend"
+    assert calls == ["projects/1/mesh.obj"]
+
+    export_job = db_session[0].query(ExportJob).one()
+    assert export_job.export_format == "BLENDER"
+    assert export_job.status == "completed"
+    assert export_job.download_url == body["data"]["download_url"]
+
+
+def test_existing_glb_export_still_uses_mesh_export(client, db_session, monkeypatch):
+    _, project_id = db_session
+    calls = []
+
+    class FakeMeshClient:
+        async def export_mesh(self, mesh_path, export_format):
+            calls.append((mesh_path, export_format))
+            return {"export_path": "exports/project.glb"}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/export/glb?project_id={project_id}")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["format"] == "GLB"
+    assert calls == [("projects/1/mesh.obj", "glb")]
+
+
+def test_blender_mesh_failure_marks_export_job_failed(client, db_session, monkeypatch):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def export_blender(self, mesh_path):
+            raise MeshServiceError("Mesh service unavailable")
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/export/blender?project_id={project_id}")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    export_job = db_session[0].query(ExportJob).one()
+    assert export_job.export_format == "BLENDER"
+    assert export_job.status == "failed"
+
+
+def test_printability_report_is_relayed_and_reference_persisted(client, db_session, monkeypatch):
+    _, project_id = db_session
+    calls = []
+
+    class FakeMeshClient:
+        async def prepare_for_printing(self, mesh_path):
+            calls.append(mesh_path)
+            return {"report_reference": "reports/printability/1.json", "printable": True}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/projects/{project_id}/printing")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["data"]["report_reference"] == "reports/printability/1.json"
+    assert calls == ["projects/1/mesh.obj"]
+
+    log_entry = db_session[0].query(Log).one()
+    assert log_entry.source == "MESH"
+    assert log_entry.context_data["report_reference"] == "reports/printability/1.json"
+    assert log_entry.context_data["project_id"] == project_id
+
+
+def test_printing_rejects_missing_report_reference_in_contract_envelope(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def prepare_for_printing(self, mesh_path):
+            return {"printable": True}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/projects/{project_id}/printing")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    assert "report_reference" in body["message"]
+    assert db_session[0].query(Log).count() == 0
+
+
+def test_mesh_client_uses_review5_mesh_endpoints(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+    calls = []
+
+    async def fake_post(endpoint, payload):
+        calls.append((endpoint, payload))
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "_post", fake_post)
+
+    assert asyncio.run(client.export_blender("projects/1/mesh.obj")) == {"ok": True}
+    assert asyncio.run(client.prepare_for_printing("projects/1/mesh.obj")) == {"ok": True}
+    assert calls == [
+        ("/blender", {"mesh_path": "projects/1/mesh.obj"}),
+        ("/printing", {"mesh_path": "projects/1/mesh.obj"}),
+    ]
+
+
+def test_job_status_exposes_progress_estimate_and_logs(client):
+    job_id = queue.create_job("image_reconstruction")
+    job = queue._JOB_REGISTRY[job_id]
+    job["created_at"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+    queue._update_job_progress(
+        job_id,
+        "AI reconstruction",
+        10,
+        "AI reconstruction started",
+        status="Running",
+    )
+    job["started_at"] = (
+        datetime.now(timezone.utc) - timedelta(seconds=10)
+    ).isoformat()
+    queue._update_job_progress(
+        job_id,
+        "Mesh evaluation",
+        50,
+        "Mesh evaluation started",
+    )
+
+    try:
+        response = client.get(f"/jobs/{job_id}")
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["current_stage"] == "Mesh evaluation"
+        assert data["percentage"] == 50
+        assert data["estimated_time_remaining_seconds"] >= 1
+        assert data["logs"][-1]["message"] == "Mesh evaluation started"
+    finally:
+        queue._JOB_REGISTRY.pop(job_id, None)
+
+
+def test_not_found_error_uses_contract_envelope(client):
+    response = client.post("/projects/999/printing")
+
+    assert response.status_code == 404
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+
+
+def test_validation_error_uses_contract_envelope(client):
+    response = client.post("/export/blender")
+
+    assert response.status_code == 422
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
