@@ -1,7 +1,7 @@
 import trimesh
 
 # Adding a format later = add its extension here (Review 6, Task 12)
-SUPPORTED_FORMATS = {"glb"}
+SUPPORTED_FORMATS = {"glb", "obj", "fbx", "ply", "stl"}
 
 
 def export_mesh(path: str, output_path: str, fmt: str) -> dict:
@@ -9,6 +9,11 @@ def export_mesh(path: str, output_path: str, fmt: str) -> dict:
     fmt = fmt.lower()
     if fmt not in SUPPORTED_FORMATS:
         raise ValueError(f"Unsupported format '{fmt}'. Supported: {sorted(SUPPORTED_FORMATS)}")
+
+    if fmt == "fbx":
+        from mesh.exports.blender_exporter import export_fbx_file
+
+        return export_fbx_file(path, output_path)
 
     mesh = trimesh.load(path, force="mesh")
     mesh.export(output_path, file_type=fmt)

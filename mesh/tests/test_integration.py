@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from mesh.api.main import app
 from mesh.api import routes_blender
+from mesh.exports import blender_exporter
 from mesh.tests.make_textured_mesh import generate_textured_mesh
 from mesh.materials.recommendations import (
     MATERIAL_LIBRARY,
@@ -54,6 +55,18 @@ def prompt_source():
         source_path = STORAGE_ROOT / asset_dir / "prompt_source.ply"
         trimesh.creation.icosphere(subdivisions=2).export(source_path)
         yield source_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
+
+
+@pytest.fixture
+def export_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="export-test-", dir=STORAGE_ROOT)
+    try:
+        source_path = STORAGE_ROOT / asset_dir / "export_source.glb"
+        trimesh.creation.icosphere(subdivisions=1).export(source_path)
+        yield source_path.relative_to(STORAGE_ROOT).as_posix()
     finally:
         shutil.rmtree(asset_dir)
 
@@ -154,7 +167,7 @@ def test_missing_file_returns_error_envelope(endpoint):
 
 
 def test_path_traversal_blocked():
-    for endpoint in ("/analyze", "/textures", "/blender"):
+    for endpoint in ("/analyze", "/textures", "/blender", "/export"):
         code, j = call(endpoint, {"mesh_path": "../README.obj"})
         assert code == 400 and j["status"] == "error"
 
@@ -165,8 +178,59 @@ def test_bad_body_returns_error_envelope():
 
 
 def test_unsupported_export_format():
-    code, j = call("/export", {"mesh_path": "knot.ply", "format": "fbx"})
+    code, j = call("/export", {"mesh_path": "knot.ply", "format": "dae"})
     assert code == 400 and j["status"] == "error"
+
+
+@pytest.mark.parametrize("fmt", ["obj", "PLY", "stl"])
+def test_export_obj_ply_and_stl_round_trip(export_source, fmt):
+    source_path = STORAGE_ROOT / export_source
+    expected_faces = len(trimesh.load(source_path, force="mesh").faces)
+
+    code, body = call(
+        "/export", {"mesh_path": export_source, "format": fmt}
+    )
+
+    assert code == 200 and body["status"] == "success"
+    data = body["data"]
+    assert data["format"] == fmt.lower()
+    assert data["verified"] is True
+    assert data["faces"] == expected_faces
+    exported_path = STORAGE_ROOT / data["export_path"]
+    assert exported_path.is_file() and exported_path.stat().st_size > 0
+    exported_mesh = trimesh.load(exported_path, force="mesh")
+    assert len(exported_mesh.faces) == expected_faces
+
+
+def test_fbx_export_returns_503_without_optional_bpy(export_source, monkeypatch):
+    monkeypatch.setattr(blender_exporter, "_load_bpy", lambda: None)
+
+    code, body = call(
+        "/export", {"mesh_path": export_source, "format": "fbx"}
+    )
+
+    assert code == 503
+    assert body["status"] == "error"
+    assert body["message"] == "FBX export unavailable"
+    assert body["data"] == {}
+
+
+def test_fbx_export_creates_file_when_optional_operator_is_available(
+    export_source,
+):
+    bpy = pytest.importorskip("bpy")
+    fbx_export = getattr(getattr(bpy.ops, "export_scene", None), "fbx", None)
+    if fbx_export is None:
+        pytest.skip("The installed bpy package has no FBX export operator")
+
+    code, body = call(
+        "/export", {"mesh_path": export_source, "format": "fbx"}
+    )
+
+    assert code == 200 and body["status"] == "success"
+    assert body["data"]["verified"] is True
+    assert body["data"]["export_path"].endswith(".fbx")
+    assert (STORAGE_ROOT / body["data"]["export_path"]).is_file()
 
 
 def test_textures_report_uv_and_resolution_with_contract_envelope(textured_source):

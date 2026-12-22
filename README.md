@@ -165,6 +165,8 @@ GLB export do not require Blender. The default Mesh Docker image and
 `GET /mesh/capabilities` (including `data.blender_available`) for clients that
 need to show or hide the Blender export action. If `bpy` is unavailable,
 `POST /export/blender?project_id=...` returns an error response with HTTP 503.
+Mesh exports support GLB, OBJ, PLY, and STL directly. FBX uses the optional `bpy`
+FBX exporter and returns HTTP 503 if that tooling is unavailable.
 
 To opt into a Blender-enabled Mesh image, build it explicitly from the repository
 root with `docker build -f mesh/Dockerfile.blender -t adaptive-ai-mesh-blender .`.
