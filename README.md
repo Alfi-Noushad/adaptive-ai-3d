@@ -237,7 +237,7 @@ This is an implementation snapshot, not a claim that the research has been compl
 - Adapter interfaces for candidate pretrained models. An adapter is **not** considered operational until it is installed and produces a mesh end-to-end on the target machine.
 - Mesh analysis, defect reporting, conditional repair, optimization, and export integration.
 - Texture validation through the Mesh `/textures` route, including OBJ UV mapping, missing image references, and texture resolution. Cleanup is report-only; the repair/optimization PLY pipeline reports that source UVs and image materials are not preserved.
-- Category-based material recommendations through the Mesh `/materials` route, with multiple ranked options for each supported AI object category.
+- A data-driven material catalog (Wood, Plastic, Metal, Glass, Marble, Stone, Fabric, Leather, Carbon Fiber, and Concrete) used by category recommendations; unknown categories receive generic recommendations.
 - A development Benchmarking page for uploading predicted/reference meshes and viewing mesh metrics.
 - A manifest-based runner that records attempts and failures, generates object-level splits, and can train a ridge router from measured training records.
 - Benchmark progress reporting, report export, elapsed reconstruction timing, and best-effort system/GPU memory reporting.

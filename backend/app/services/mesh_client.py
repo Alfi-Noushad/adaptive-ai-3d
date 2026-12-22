@@ -16,7 +16,7 @@ class MeshClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
-    async def _post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post_data(self, endpoint: str, payload: dict[str, Any]) -> Any:
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(f"{self.base_url}{endpoint}", json=payload)
@@ -32,12 +32,26 @@ class MeshClient:
                 f"Cannot reach Mesh service at {self.base_url}: {exc}"
             ) from exc
 
+        if not isinstance(envelope, dict):
+            raise MeshServiceError(f"Mesh service {endpoint} returned an invalid envelope")
         if envelope.get("status") != "success":
             raise MeshServiceError(
                 envelope.get("message") or f"Mesh service {endpoint} failed"
             )
         data = envelope.get("data")
+        if not isinstance(data, (dict, list)):
+            raise MeshServiceError(f"Mesh service {endpoint} returned invalid data")
+        return data
+
+    async def _post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
+        data = await self._post_data(endpoint, payload)
         if not isinstance(data, dict):
+            raise MeshServiceError(f"Mesh service {endpoint} returned invalid data")
+        return data
+
+    async def _post_list(self, endpoint: str, payload: dict[str, Any]) -> list[Any]:
+        data = await self._post_data(endpoint, payload)
+        if not isinstance(data, list):
             raise MeshServiceError(f"Mesh service {endpoint} returned invalid data")
         return data
 
@@ -128,19 +142,22 @@ class MeshClient:
         return await self._post("/printing", {"mesh_path": mesh_path})
 
     async def recommend_materials(self, object_category: str) -> list[dict[str, Any]]:
-        data = await self._post(
+        recommendations = await self._post_list(
             "/materials", {"object_category": object_category}
         )
-        recommendations = data.get("recommendations")
+        expected_category = " ".join(object_category.casefold().split())
         valid_recommendations = (
-            isinstance(recommendations, list)
-            and len(recommendations) >= 2
+            len(recommendations) >= 2
             and all(
                 isinstance(recommendation, dict)
                 and isinstance(recommendation.get("rank"), int)
+                and isinstance(recommendation.get("object_category"), str)
+                and recommendation["object_category"] == expected_category
                 and isinstance(recommendation.get("material"), str)
                 and isinstance(recommendation.get("finish"), str)
                 and isinstance(recommendation.get("reason"), str)
+                and isinstance(recommendation.get("properties"), dict)
+                and isinstance(recommendation.get("used_default"), bool)
                 for recommendation in recommendations
             )
         )

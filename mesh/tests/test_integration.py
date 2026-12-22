@@ -7,6 +7,11 @@ from fastapi.testclient import TestClient
 
 from mesh.api.main import app
 from mesh.tests.make_textured_mesh import generate_textured_mesh
+from mesh.materials.recommendations import (
+    MATERIAL_LIBRARY,
+    MATERIAL_RECOMMENDATIONS,
+    get_material_recommendations,
+)
 from mesh.utils.storage import STORAGE_ROOT
 
 client = TestClient(app)
@@ -206,18 +211,51 @@ def test_material_recommendations_by_category(category):
 
     assert code == 200 and j["status"] == "success"
     data = j["data"]
-    assert data["object_category"] == category
-    assert [item["rank"] for item in data["recommendations"]] == [1, 2, 3]
+    assert isinstance(data, list) and len(data) == 3
+    assert {item["object_category"] for item in data} == {category}
+    assert [item["rank"] for item in data] == [1, 2, 3]
     assert all(item["material"] and item["finish"] and item["reason"]
-               for item in data["recommendations"])
+               and item["properties"] and not item["used_default"]
+               for item in data)
 
 
-def test_material_recommendations_reject_unknown_category():
+def test_material_recommendations_use_default_for_unknown_category():
     code, j = call("/materials", {"object_category": "spaceship"})
-    assert code == 400 and j["status"] == "error" and j["data"] == {}
+    assert code == 200 and j["status"] == "success"
+    assert [item["material"] for item in j["data"]] == ["Wood", "Metal", "Plastic"]
+    assert {item["object_category"] for item in j["data"]} == {"spaceship"}
+    assert all(item["used_default"] for item in j["data"])
 
 
 @pytest.mark.parametrize("body", [{}, {"object_category": "   "}])
 def test_material_recommendations_reject_invalid_body(body):
     code, j = call("/materials", body)
-    assert code in {400, 422} and j["status"] == "error" and j["data"] == {}
+    assert code == 422 and j["status"] == "error" and j["data"] == {}
+
+
+def test_data_driven_material_library_covers_all_recommendation_entries():
+    recommended_materials = {
+        recommendation["material"]
+        for category in MATERIAL_RECOMMENDATIONS
+        for recommendation in get_material_recommendations(category)
+    }
+
+    assert set(MATERIAL_LIBRARY) == {
+        "Wood",
+        "Plastic",
+        "Metal",
+        "Glass",
+        "Marble",
+        "Stone",
+        "Fabric",
+        "Leather",
+        "Carbon Fiber",
+        "Concrete",
+    }
+    assert recommended_materials == set(MATERIAL_LIBRARY)
+    assert all(
+        0 <= properties["metallic"] <= 1
+        and 0 <= properties["roughness"] <= 1
+        and 0 <= properties["transmission"] <= 1
+        for properties in MATERIAL_LIBRARY.values()
+    )
