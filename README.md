@@ -157,6 +157,23 @@ docker compose up --build
 The current compose file is a partial deployment configuration. For the connected
 frontend, backend, AI reconstruction, and mesh pipeline, use `./run_app.sh` above.
 
+### Optional Blender project export
+
+Blender project generation is an on-demand feature; the normal mesh pipeline and
+GLB export do not require Blender. The default Mesh Docker image and
+`mesh/requirements.txt` remain Blender-free. The Backend exposes
+`GET /mesh/capabilities` (including `data.blender_available`) for clients that
+need to show or hide the Blender export action. If `bpy` is unavailable,
+`POST /export/blender?project_id=...` returns an error response with HTTP 503.
+
+To opt into a Blender-enabled Mesh image, build it explicitly from the repository
+root with `docker build -f mesh/Dockerfile.blender -t adaptive-ai-mesh-blender .`.
+This optional build installs the large `bpy` package; it is not selected by the
+default Compose configuration. For local Python 3.10 or 3.11 environments,
+`mesh/requirements-blender.txt` lists the matching optional `bpy` version. This
+is server-side generation; users only need Blender on their own computer if they
+choose to open the downloaded `.blend` file.
+
 | Service | Default URL |
 |---|---|
 | Frontend | http://localhost:5173 |

@@ -72,6 +72,37 @@ class MeshClient:
             raise MeshServiceError(envelope.get("message") or "Mesh service health check failed")
         return envelope.get("data", {})
 
+    async def capabilities(self) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                response = await client.get(f"{self.base_url}/capabilities")
+                response.raise_for_status()
+                envelope = response.json()
+        except httpx.HTTPStatusError as exc:
+            body = exc.response.text[:500]
+            raise MeshServiceError(
+                f"Mesh service /capabilities returned HTTP "
+                f"{exc.response.status_code}: {body}",
+                status_code=exc.response.status_code,
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise MeshServiceError(
+                f"Cannot reach Mesh service at {self.base_url}: {exc}"
+            ) from exc
+
+        if not isinstance(envelope, dict) or envelope.get("status") != "success":
+            raise MeshServiceError(
+                "Mesh service /capabilities returned an invalid envelope"
+            )
+        data = envelope.get("data")
+        if not isinstance(data, dict) or not isinstance(
+            data.get("blender_available"), bool
+        ):
+            raise MeshServiceError(
+                "Mesh service /capabilities returned invalid data"
+            )
+        return data
+
     async def evaluate_repair_optimize(self, mesh_path: str) -> dict[str, Any]:
         """Send a shared-storage mesh reference through Mesh evaluation and healing."""
         current_path = mesh_path
