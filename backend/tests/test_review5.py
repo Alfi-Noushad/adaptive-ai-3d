@@ -16,6 +16,7 @@ from app.models.entities import (
     ExportJob,
     GeneratedMesh,
     Log,
+    PromptEdit,
     Project,
     Recommendation,
     User,
@@ -265,6 +266,136 @@ def test_mesh_client_rejects_malformed_material_recommendations(monkeypatch):
 
     with pytest.raises(MeshServiceError, match="invalid recommendations"):
         asyncio.run(client.recommend_materials("chair"))
+
+
+def test_mesh_client_relays_prompt_edit(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+    calls = []
+    expected = {
+        "edited_mesh_path": "projects/1/mesh_edited.glb",
+        "summary": "Applied a metallic PBR finish.",
+    }
+
+    async def fake_post(endpoint, payload):
+        calls.append((endpoint, payload))
+        return expected
+
+    monkeypatch.setattr(client, "_post", fake_post)
+
+    assert asyncio.run(
+        client.prompt_edit("projects/1/mesh.obj", "make metallic")
+    ) == expected
+    assert calls == [(
+        "/prompt-edit",
+        {"mesh_path": "projects/1/mesh.obj", "prompt": "make metallic"},
+    )]
+
+
+def test_prompt_edit_maps_mesh_id_and_persists_result(
+    client, db_session, monkeypatch
+):
+    session, project_id = db_session
+    source_mesh = session.query(GeneratedMesh).filter_by(
+        project_id=project_id
+    ).one()
+    calls = []
+
+    class FakeMeshClient:
+        async def prompt_edit(self, mesh_path, prompt):
+            calls.append((mesh_path, prompt))
+            return {
+                "edited_mesh_path": "projects/1/mesh_edited.glb",
+                "summary": "Applied a metallic PBR finish.",
+                "faces": {"before": 100, "after": 100},
+                "vertices": 52,
+            }
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post("/prompt-edit", json={
+        "mesh_id": source_mesh.id,
+        "prompt": "make metallic",
+    })
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["data"]["source_mesh_id"] == source_mesh.id
+    assert body["data"]["edited_mesh_path"] == "projects/1/mesh_edited.glb"
+    assert body["data"]["summary"] == "Applied a metallic PBR finish."
+    assert body["data"]["status"] == "completed"
+    assert calls == [("projects/1/mesh.obj", "make metallic")]
+
+    edit_record = session.query(PromptEdit).one()
+    assert edit_record.edit_status == "completed"
+    assert edit_record.result_mesh_path == "projects/1/mesh_edited.glb"
+    edited_mesh = session.query(GeneratedMesh).filter_by(
+        mesh_type="edited"
+    ).one()
+    assert edited_mesh.version == 2
+    assert edited_mesh.storage_path == "projects/1/mesh_edited.glb"
+    assert body["data"]["mesh_id"] == edited_mesh.id
+
+
+def test_prompt_edit_keeps_project_id_compatibility(client, db_session, monkeypatch):
+    session, project_id = db_session
+    source_mesh = session.query(GeneratedMesh).filter_by(
+        project_id=project_id
+    ).one()
+    calls = []
+
+    class FakeMeshClient:
+        async def prompt_edit(self, mesh_path, prompt):
+            calls.append((mesh_path, prompt))
+            return {
+                "edited_mesh_path": "projects/1/mesh_edited.glb",
+                "summary": "Applied Taubin smoothing.",
+                "faces": {"before": 100, "after": 100},
+            }
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post("/prompt-edit", json={
+        "project_id": project_id,
+        "prompt": "increase smoothness",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["data"]["source_mesh_id"] == source_mesh.id
+    assert calls == [("projects/1/mesh.obj", "increase smoothness")]
+
+
+def test_prompt_edit_maps_mesh_client_status_and_marks_failure(
+    client, db_session, monkeypatch
+):
+    session, project_id = db_session
+    source_mesh = session.query(GeneratedMesh).filter_by(
+        project_id=project_id
+    ).one()
+
+    class FakeMeshClient:
+        async def prompt_edit(self, mesh_path, prompt):
+            raise MeshServiceError("Unsupported prompt", status_code=400)
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post("/prompt-edit", json={
+        "mesh_id": source_mesh.id,
+        "prompt": "make it blue",
+    })
+
+    assert response.status_code == 400
+    assert response.json()["status"] == "error"
+    assert session.query(PromptEdit).one().edit_status == "failed"
+
+
+def test_prompt_edit_requires_exactly_one_mesh_or_project_id(client):
+    response = client.post("/prompt-edit", json={"prompt": "make metallic"})
+
+    assert response.status_code == 422
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
 
 
 def test_project_recommendations_use_mesh_category_recommendations(

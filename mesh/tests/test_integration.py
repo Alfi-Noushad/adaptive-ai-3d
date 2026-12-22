@@ -1,6 +1,7 @@
 import shutil
 import tempfile
 
+import numpy as np
 import pytest
 import trimesh
 from fastapi.testclient import TestClient
@@ -40,6 +41,18 @@ def textured_source():
     try:
         mesh_path = generate_textured_mesh(asset_dir)
         yield mesh_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
+
+
+@pytest.fixture
+def prompt_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="prompt-edit-test-", dir=STORAGE_ROOT)
+    try:
+        source_path = STORAGE_ROOT / asset_dir / "prompt_source.ply"
+        trimesh.creation.icosphere(subdivisions=2).export(source_path)
+        yield source_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
     finally:
         shutil.rmtree(asset_dir)
 
@@ -259,3 +272,95 @@ def test_data_driven_material_library_covers_all_recommendation_entries():
         and 0 <= properties["transmission"] <= 1
         for properties in MATERIAL_LIBRARY.values()
     )
+
+
+def test_prompt_edit_applies_metallic_finish_and_returns_reference(prompt_source):
+    mesh_path, _ = prompt_source
+    code, j = call("/prompt-edit", {
+        "mesh_path": mesh_path,
+        "prompt": "make metallic",
+    })
+
+    assert code == 200 and j["status"] == "success"
+    edited_path = j["data"]["edited_mesh_path"]
+    assert edited_path.endswith("_edited.glb")
+    assert (STORAGE_ROOT / edited_path).is_file()
+    edited_mesh = trimesh.load(STORAGE_ROOT / edited_path, force="mesh")
+    assert edited_mesh.visual.material.metallicFactor == 1.0
+    assert "metallic PBR finish" in j["data"]["summary"]
+
+
+def test_prompt_edit_reduces_polygons(prompt_source):
+    mesh_path, _ = prompt_source
+    code, j = call("/prompt-edit", {
+        "mesh_path": mesh_path,
+        "prompt": "reduce polygons",
+    })
+
+    assert code == 200 and j["status"] == "success"
+    assert j["data"]["faces"]["after"] < j["data"]["faces"]["before"]
+    edited_mesh = trimesh.load(
+        STORAGE_ROOT / j["data"]["edited_mesh_path"], force="mesh"
+    )
+    assert len(edited_mesh.faces) == j["data"]["faces"]["after"]
+
+
+def test_prompt_edit_increases_smoothness(prompt_source):
+    mesh_path, _ = prompt_source
+    code, j = call("/prompt-edit", {
+        "mesh_path": mesh_path,
+        "prompt": "increase smoothness",
+    })
+
+    assert code == 200 and j["status"] == "success"
+    assert "increase_smoothness" in j["data"]["actions"]
+    assert j["data"]["faces"]["after"] == j["data"]["faces"]["before"]
+    assert "Taubin smoothing" in j["data"]["summary"]
+    original = trimesh.load(STORAGE_ROOT / mesh_path, force="mesh")
+    smoothed = trimesh.load(
+        STORAGE_ROOT / j["data"]["edited_mesh_path"], force="mesh"
+    )
+    assert np.max(np.linalg.norm(smoothed.vertices - original.vertices, axis=1)) > 0
+
+
+def test_prompt_edit_supports_wood_texture_panel(prompt_source):
+    mesh_path, _ = prompt_source
+    code, j = call("/prompt-edit", {
+        "mesh_path": mesh_path,
+        "prompt": "Wood texture",
+    })
+
+    assert code == 200 and j["status"] == "success"
+    edited_mesh = trimesh.load(
+        STORAGE_ROOT / j["data"]["edited_mesh_path"], force="mesh"
+    )
+    assert edited_mesh.visual.material.name == "Wood"
+    assert "no external image texture was generated" in j["data"]["summary"]
+
+
+def test_prompt_edit_rejects_unsupported_prompt(prompt_source):
+    mesh_path, _ = prompt_source
+    code, j = call("/prompt-edit", {
+        "mesh_path": mesh_path,
+        "prompt": "make it blue",
+    })
+    assert code == 400 and j["status"] == "error" and j["data"] == {}
+
+
+def test_prompt_edit_missing_file_uses_error_envelope():
+    code, j = call("/prompt-edit", {
+        "mesh_path": "does_not_exist.ply",
+        "prompt": "make metallic",
+    })
+    assert code == 404 and j["status"] == "error" and j["data"] == {}
+
+
+def test_prompt_edit_rejects_bad_body_and_path_traversal():
+    code, j = call("/prompt-edit", {})
+    assert code == 422 and j["status"] == "error" and j["data"] == {}
+
+    code, j = call("/prompt-edit", {
+        "mesh_path": "../README.ply",
+        "prompt": "make metallic",
+    })
+    assert code == 400 and j["status"] == "error" and j["data"] == {}

@@ -77,7 +77,7 @@ class GeneratedMesh(Base):
     id = Column(Integer, primary_key=True, index=True)
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
     model_id = Column(Integer, ForeignKey("reconstruction_models.id"), nullable=True)
-    mesh_type = Column(String(50), nullable=False)  # initial, optimized
+    mesh_type = Column(String(50), nullable=False)  # initial, optimized, edited
     version = Column(Integer, default=1)
     storage_path = Column(String(500), nullable=False)
     vertex_count = Column(Integer, nullable=True)
