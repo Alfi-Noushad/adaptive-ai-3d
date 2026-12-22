@@ -225,15 +225,31 @@ def test_mesh_client_requests_material_recommendations(monkeypatch):
     client = MeshClient(base_url="http://mesh.test")
     calls = []
     expected = [
-        {"rank": 1, "material": "Wood", "finish": "Satin", "reason": "grain"},
-        {"rank": 2, "material": "Metal", "finish": "Brushed", "reason": "durable"},
+        {
+            "object_category": "chair",
+            "rank": 1,
+            "material": "Wood",
+            "finish": "Satin",
+            "reason": "grain",
+            "properties": {},
+            "used_default": False,
+        },
+        {
+            "object_category": "chair",
+            "rank": 2,
+            "material": "Metal",
+            "finish": "Brushed",
+            "reason": "durable",
+            "properties": {},
+            "used_default": False,
+        },
     ]
 
-    async def fake_post(endpoint, payload):
+    async def fake_post_list(endpoint, payload):
         calls.append((endpoint, payload))
-        return {"object_category": "chair", "recommendations": expected}
+        return expected
 
-    monkeypatch.setattr(client, "_post", fake_post)
+    monkeypatch.setattr(client, "_post_list", fake_post_list)
 
     assert asyncio.run(client.recommend_materials("chair")) == expected
     assert calls == [("/materials", {"object_category": "chair"})]
@@ -242,10 +258,10 @@ def test_mesh_client_requests_material_recommendations(monkeypatch):
 def test_mesh_client_rejects_malformed_material_recommendations(monkeypatch):
     client = MeshClient(base_url="http://mesh.test")
 
-    async def fake_post(endpoint, payload):
-        return {"recommendations": [{"material": "Wood"}]}
+    async def fake_post_list(endpoint, payload):
+        return [{"material": "Wood"}]
 
-    monkeypatch.setattr(client, "_post", fake_post)
+    monkeypatch.setattr(client, "_post_list", fake_post_list)
 
     with pytest.raises(MeshServiceError, match="invalid recommendations"):
         asyncio.run(client.recommend_materials("chair"))
@@ -268,7 +284,15 @@ def test_project_recommendations_use_mesh_category_recommendations(
         async def recommend_materials(self, object_category):
             calls.append(object_category)
             return [
-                {"rank": rank, "material": material, "finish": "Matte", "reason": "suitable"}
+                {
+                    "object_category": object_category,
+                    "rank": rank,
+                    "material": material,
+                    "finish": "Matte",
+                    "reason": "suitable",
+                    "properties": {"roughness": 0.5},
+                    "used_default": False,
+                }
                 for rank, material in enumerate(("Wood", "Metal", "Fabric"), start=1)
             ]
 
@@ -285,6 +309,15 @@ def test_project_recommendations_use_mesh_category_recommendations(
     assert any(item["suggestion"] == "Retain the source texture detail."
                for item in body["data"])
     assert calls == ["chair"]
+    assert session.query(Recommendation).filter_by(
+        project_id=project_id, category="material"
+    ).count() == 3
+
+    client.get(f"/recommendations/{project_id}")
+    assert calls == ["chair"]
+    assert session.query(Recommendation).filter_by(
+        project_id=project_id, category="material"
+    ).count() == 3
 
 
 def test_project_recommendations_surface_mesh_service_failure(
@@ -305,6 +338,15 @@ def test_project_recommendations_surface_mesh_service_failure(
     assert set(body) == {"status", "message", "data", "error", "timestamp"}
     assert body["status"] == "error"
     assert "Mesh service unavailable" in body["message"]
+
+
+def test_project_recommendations_return_not_found_envelope(client):
+    response = client.get("/recommendations/999")
+
+    assert response.status_code == 404
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
 
 
 def test_job_status_exposes_progress_estimate_and_logs(client):

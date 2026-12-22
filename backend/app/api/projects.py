@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -206,36 +207,49 @@ def submit_feedback(fb: FeedbackRequest, db: Session = Depends(get_db)):
 
 @router.get("/recommendations/{project_id}")
 async def get_recommendations(project_id: int, db: Session = Depends(get_db)):
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
     recs = db.query(Recommendation).filter(Recommendation.project_id == project_id).all()
-    data = [
-        {"id": r.id, "category": r.category, "suggestion": r.suggestion_text}
-        for r in recs
-    ]
+    had_saved_recommendations = bool(recs)
     ai_report = db.query(AIEvaluationReport).filter(
         AIEvaluationReport.project_id == project_id
     ).first()
     object_category = (
-        ai_report.classification
+        " ".join(ai_report.classification.casefold().split())
         if ai_report and ai_report.classification
         else "object"
     )
-    try:
-        material_recommendations = await mesh_client.recommend_materials(object_category)
-    except MeshServiceError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    data.extend(
-        {
-            "category": "material",
-            "object_category": object_category,
-            "material": recommendation["material"],
-            "finish": recommendation["finish"],
-            "rank": recommendation["rank"],
-            "suggestion": recommendation["reason"],
-        }
-        for recommendation in material_recommendations
+    has_cached_materials = any(
+        _stored_material_category(recommendation) == object_category
+        for recommendation in recs
     )
-    if not recs:
+    if not has_cached_materials:
+        try:
+            material_recommendations = await mesh_client.recommend_materials(
+                object_category
+            )
+        except MeshServiceError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        new_recommendations = [
+            Recommendation(
+                project_id=project_id,
+                category="material",
+                suggestion_text=json.dumps(
+                    recommendation, separators=(",", ":"), sort_keys=True
+                ),
+            )
+            for recommendation in material_recommendations
+        ]
+        db.add_all(new_recommendations)
+        db.flush()
+        db.commit()
+        recs.extend(new_recommendations)
+
+    data = [_recommendation_response(recommendation) for recommendation in recs]
+    if not had_saved_recommendations:
         data.append({
             "category": "topology",
             "suggestion": "Quad-dominant remeshing recommended for rigging.",
@@ -246,6 +260,53 @@ async def get_recommendations(project_id: int, db: Session = Depends(get_db)):
         message="Recommendations retrieved",
         data=data
     )
+
+
+def _stored_material_category(recommendation: Recommendation) -> str | None:
+    if recommendation.category != "material":
+        return None
+    try:
+        stored = json.loads(recommendation.suggestion_text)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(stored, dict) and isinstance(stored.get("object_category"), str):
+        return stored["object_category"]
+    return None
+
+
+def _recommendation_response(recommendation: Recommendation) -> dict:
+    try:
+        stored = json.loads(recommendation.suggestion_text)
+    except json.JSONDecodeError:
+        stored = None
+    if (
+        recommendation.category == "material"
+        and isinstance(stored, dict)
+        and all(
+            field in stored
+            for field in (
+                "object_category",
+                "material",
+                "finish",
+                "rank",
+                "properties",
+                "used_default",
+                "reason",
+            )
+        )
+    ):
+        return {
+            "id": recommendation.id,
+            "category": recommendation.category,
+            **stored,
+            "suggestion": stored["reason"],
+        }
+    return {
+        "id": recommendation.id,
+        "category": recommendation.category,
+        "suggestion": recommendation.suggestion_text,
+    }
+
 
 def _latest_project_mesh(project_id: int, db: Session) -> GeneratedMesh:
     project = db.query(Project).filter(Project.id == project_id).first()

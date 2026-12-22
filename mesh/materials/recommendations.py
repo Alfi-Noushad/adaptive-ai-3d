@@ -1,3 +1,77 @@
+MATERIAL_LIBRARY = {
+    "Wood": {
+        "description": "Warm, non-metallic surface with visible natural grain.",
+        "base_color": "#8B5A2B",
+        "metallic": 0.0,
+        "roughness": 0.76,
+        "transmission": 0.0,
+    },
+    "Plastic": {
+        "description": "Versatile manufactured surface available from matte to glossy.",
+        "base_color": "#C7CDD2",
+        "metallic": 0.0,
+        "roughness": 0.38,
+        "transmission": 0.0,
+    },
+    "Metal": {
+        "description": "Reflective hard surface suitable for frames and hardware.",
+        "base_color": "#AEB5BC",
+        "metallic": 1.0,
+        "roughness": 0.32,
+        "transmission": 0.0,
+    },
+    "Glass": {
+        "description": "Smooth transparent surface for glazing and displays.",
+        "base_color": "#D6EDF2",
+        "metallic": 0.0,
+        "roughness": 0.05,
+        "transmission": 0.9,
+    },
+    "Marble": {
+        "description": "Polished non-metallic stone with subtle veining.",
+        "base_color": "#E7E1D8",
+        "metallic": 0.0,
+        "roughness": 0.24,
+        "transmission": 0.0,
+    },
+    "Stone": {
+        "description": "Dense mineral surface with a natural, varied finish.",
+        "base_color": "#88857F",
+        "metallic": 0.0,
+        "roughness": 0.82,
+        "transmission": 0.0,
+    },
+    "Fabric": {
+        "description": "Soft woven surface with a broad, low-gloss response.",
+        "base_color": "#777A80",
+        "metallic": 0.0,
+        "roughness": 0.92,
+        "transmission": 0.0,
+    },
+    "Leather": {
+        "description": "Flexible hide-like surface with a soft sheen.",
+        "base_color": "#68452F",
+        "metallic": 0.0,
+        "roughness": 0.62,
+        "transmission": 0.0,
+    },
+    "Carbon Fiber": {
+        "description": "Dark composite surface with a subtle directional sheen.",
+        "base_color": "#30343B",
+        "metallic": 0.25,
+        "roughness": 0.28,
+        "transmission": 0.0,
+    },
+    "Concrete": {
+        "description": "Matte cementitious surface with a muted, granular appearance.",
+        "base_color": "#96938D",
+        "metallic": 0.0,
+        "roughness": 0.94,
+        "transmission": 0.0,
+    },
+}
+
+
 MATERIAL_RECOMMENDATIONS = {
     "chair": [
         {
@@ -6,14 +80,14 @@ MATERIAL_RECOMMENDATIONS = {
             "reason": "A visible wood grain suits a furniture frame and reads well in close views.",
         },
         {
-            "material": "Metal",
-            "finish": "Brushed",
-            "reason": "A brushed metal finish suits a modern frame and emphasizes structural details.",
+            "material": "Plastic",
+            "finish": "Matte",
+            "reason": "Matte plastic suits a lightweight molded seat or shell.",
         },
         {
-            "material": "Fabric",
-            "finish": "Woven",
-            "reason": "A woven fabric surface is appropriate for a soft upholstered seat or back.",
+            "material": "Leather",
+            "finish": "Soft matte",
+            "reason": "Soft matte leather is suitable for a padded seat or premium upholstery.",
         },
     ],
     "laptop": [
@@ -74,14 +148,14 @@ MATERIAL_RECOMMENDATIONS = {
             "reason": "A matte wood grain works well across a broad tabletop surface.",
         },
         {
-            "material": "Stone",
+            "material": "Marble",
             "finish": "Honed",
-            "reason": "Honed stone gives a solid tabletop a subtle, low-gloss appearance.",
+            "reason": "Honed marble gives a tabletop a subtle, low-gloss veined surface.",
         },
         {
-            "material": "Metal",
-            "finish": "Powder-coated",
-            "reason": "Powder-coated metal suits thin legs and modern frame details.",
+            "material": "Concrete",
+            "finish": "Smooth matte",
+            "reason": "Smooth matte concrete suits a substantial tabletop or pedestal base.",
         },
     ],
     "keyboard": [
@@ -195,9 +269,17 @@ def normalize_object_category(object_category: str) -> str:
 
 def get_material_recommendations(object_category: str) -> list[dict]:
     category = normalize_object_category(object_category)
+    used_default = category not in MATERIAL_RECOMMENDATIONS
+    category_recommendations = MATERIAL_RECOMMENDATIONS.get(
+        category, MATERIAL_RECOMMENDATIONS["object"]
+    )
     return [
-        {"rank": rank, **recommendation}
-        for rank, recommendation in enumerate(
-            MATERIAL_RECOMMENDATIONS[category], start=1
-        )
+        {
+            "object_category": category,
+            "rank": rank,
+            **recommendation,
+            "properties": MATERIAL_LIBRARY[recommendation["material"]],
+            "used_default": used_default,
+        }
+        for rank, recommendation in enumerate(category_recommendations, start=1)
     ]
