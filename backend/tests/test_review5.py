@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api import projects as projects_api
+from app.api import health as health_api
 from app.database.session import Base, get_db
 from app.jobs import queue
 from app.main import app
@@ -136,6 +137,60 @@ def test_blender_mesh_failure_marks_export_job_failed(client, db_session, monkey
     assert export_job.status == "failed"
 
 
+def test_blender_unavailable_is_relayed_as_503_and_marks_job_failed(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def export_blender(self, mesh_path):
+            raise MeshServiceError(
+                "Blender export unavailable", status_code=503
+            )
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/export/blender?project_id={project_id}")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    assert body["message"] == "Blender export unavailable"
+    assert db_session[0].query(ExportJob).one().status == "failed"
+
+
+def test_mesh_capabilities_are_exposed_through_backend(client, monkeypatch):
+    class FakeMeshClient:
+        async def capabilities(self):
+            return {"blender_available": False}
+
+    monkeypatch.setattr(health_api, "mesh_client", FakeMeshClient())
+
+    response = client.get("/mesh/capabilities")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "success"
+    assert body["data"] == {"blender_available": False}
+
+
+def test_mesh_capabilities_failure_uses_contract_envelope(client, monkeypatch):
+    class FakeMeshClient:
+        async def capabilities(self):
+            raise MeshServiceError("Cannot reach Mesh service")
+
+    monkeypatch.setattr(health_api, "mesh_client", FakeMeshClient())
+
+    response = client.get("/mesh/capabilities")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+
+
 def test_printability_report_is_relayed_and_reference_persisted(client, db_session, monkeypatch):
     _, project_id = db_session
     calls = []
@@ -198,6 +253,39 @@ def test_mesh_client_uses_review5_mesh_endpoints(monkeypatch):
         ("/blender", {"mesh_path": "projects/1/mesh.obj"}),
         ("/printing", {"mesh_path": "projects/1/mesh.obj"}),
     ]
+
+
+def test_mesh_client_reads_blender_capability(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+    expected = {"blender_available": False}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"status": "success", "data": expected}
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            assert timeout == 5
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url):
+            assert url == "http://mesh.test/capabilities"
+            return FakeResponse()
+
+    # Stub the httpx client at the service boundary without making a network call.
+    monkeypatch.setattr(
+        "app.services.mesh_client.httpx.AsyncClient", FakeAsyncClient
+    )
+
+    assert asyncio.run(client.capabilities()) == expected
 
 
 def test_mesh_client_includes_texture_report_before_repair_and_optimization(monkeypatch):

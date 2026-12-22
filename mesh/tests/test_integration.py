@@ -7,6 +7,7 @@ import trimesh
 from fastapi.testclient import TestClient
 
 from mesh.api.main import app
+from mesh.api import routes_blender
 from mesh.tests.make_textured_mesh import generate_textured_mesh
 from mesh.materials.recommendations import (
     MATERIAL_LIBRARY,
@@ -63,6 +64,52 @@ def test_health():
     assert set(r.json().keys()) == ENVELOPE_KEYS
 
 
+def test_capabilities_reports_blender_availability():
+    response = client.get("/capabilities")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == ENVELOPE_KEYS
+    assert body["status"] == "success"
+    assert isinstance(body["data"]["blender_available"], bool)
+
+
+def test_blender_export_unavailable_returns_503_envelope(
+    prompt_source, monkeypatch
+):
+    mesh_path, _ = prompt_source
+    monkeypatch.setattr(routes_blender, "blender_available", lambda: False)
+
+    code, body = call("/blender", {"mesh_path": mesh_path})
+
+    assert code == 503
+    assert body["status"] == "error"
+    assert body["message"] == "Blender export unavailable"
+    assert body["data"] == {}
+
+
+def test_blender_export_rejects_missing_file_and_invalid_request():
+    code, body = call("/blender", {"mesh_path": "does_not_exist.ply"})
+    assert code == 404 and body["status"] == "error" and body["data"] == {}
+
+    code, body = call("/blender", {})
+    assert code == 422 and body["status"] == "error" and body["data"] == {}
+
+
+def test_blender_export_creates_project_when_bpy_is_installed(prompt_source):
+    pytest.importorskip("bpy")
+    mesh_path, _ = prompt_source
+
+    code, body = call("/blender", {"mesh_path": mesh_path})
+
+    assert code == 200 and body["status"] == "success"
+    export_path = body["data"]["export_path"]
+    assert export_path.endswith("_blender.blend")
+    assert (STORAGE_ROOT / export_path).is_file()
+    assert body["data"]["format"] == "blend"
+    assert body["data"]["size_bytes"] > 0
+
+
 def test_core_happy_path(source):
     # 1. Evaluate the raw mesh: defects must be found
     code, j = call("/evaluate", {"mesh_path": source})
@@ -107,7 +154,7 @@ def test_missing_file_returns_error_envelope(endpoint):
 
 
 def test_path_traversal_blocked():
-    for endpoint in ("/analyze", "/textures"):
+    for endpoint in ("/analyze", "/textures", "/blender"):
         code, j = call(endpoint, {"mesh_path": "../README.obj"})
         assert code == 400 and j["status"] == "error"
 

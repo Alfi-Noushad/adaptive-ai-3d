@@ -423,7 +423,18 @@ async def request_mesh_export(format: str, project_id: int, db: Session = Depend
     except MeshServiceError as exc:
         export_record.status = "failed"
         db.commit()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        status_code = (
+            exc.status_code
+            if exc.status_code is not None
+            and (400 <= exc.status_code < 500 or exc.status_code == 503)
+            else 502
+        )
+        message = (
+            "Blender export unavailable"
+            if export_format == "blender" and status_code == 503
+            else str(exc)
+        )
+        raise HTTPException(status_code=status_code, detail=message) from exc
 
     export_path = result.get("export_path")
     if not isinstance(export_path, str) or not export_path:
