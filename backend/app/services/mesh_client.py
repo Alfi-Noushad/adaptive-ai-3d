@@ -127,5 +127,28 @@ class MeshClient:
         """Ask the Mesh layer to analyze a shared mesh for 3D printing."""
         return await self._post("/printing", {"mesh_path": mesh_path})
 
+    async def recommend_materials(self, object_category: str) -> list[dict[str, Any]]:
+        data = await self._post(
+            "/materials", {"object_category": object_category}
+        )
+        recommendations = data.get("recommendations")
+        valid_recommendations = (
+            isinstance(recommendations, list)
+            and len(recommendations) >= 2
+            and all(
+                isinstance(recommendation, dict)
+                and isinstance(recommendation.get("rank"), int)
+                and isinstance(recommendation.get("material"), str)
+                and isinstance(recommendation.get("finish"), str)
+                and isinstance(recommendation.get("reason"), str)
+                for recommendation in recommendations
+            )
+        )
+        if not valid_recommendations:
+            raise MeshServiceError(
+                "Mesh service /materials returned invalid recommendations"
+            )
+        return recommendations
+
 
 mesh_client = MeshClient()
