@@ -238,6 +238,7 @@ This is an implementation snapshot, not a claim that the research has been compl
 - Mesh analysis, defect reporting, conditional repair, optimization, and export integration.
 - Texture validation through the Mesh `/textures` route, including OBJ UV mapping, missing image references, and texture resolution. Cleanup is report-only; the repair/optimization PLY pipeline reports that source UVs and image materials are not preserved.
 - A data-driven material catalog (Wood, Plastic, Metal, Glass, Marble, Stone, Fabric, Leather, Carbon Fiber, and Concrete) used by category recommendations; unknown categories receive generic recommendations.
+- Deterministic Mesh prompt edits for metallic/wood-like finishes, polygon reduction, and smoothing; Backend resolves `mesh_id` through `GeneratedMesh.storage_path` and persists the edited GLB reference.
 - A development Benchmarking page for uploading predicted/reference meshes and viewing mesh metrics.
 - A manifest-based runner that records attempts and failures, generates object-level splits, and can train a ridge router from measured training records.
 - Benchmark progress reporting, report export, elapsed reconstruction timing, and best-effort system/GPU memory reporting.

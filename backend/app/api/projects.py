@@ -19,7 +19,8 @@ from app.core.response import api_response
 router = APIRouter(tags=["Projects & Pipeline Contract"])
 
 class PromptEditRequest(BaseModel):
-    project_id: int
+    mesh_id: Optional[int] = None
+    project_id: Optional[int] = None
     prompt: str
 
 class FeedbackRequest(BaseModel):
@@ -77,7 +78,11 @@ def get_merged_project_report(project_id: int, db: Session = Depends(get_db)):
         GeneratedMesh.project_id == project_id
     ).order_by(GeneratedMesh.version.asc()).all()
     preview_mesh = next(
-        (item for item in reversed(mesh_versions) if item.mesh_type == "optimized"),
+        (
+            item
+            for item in reversed(mesh_versions)
+            if item.mesh_type in {"edited", "optimized"}
+        ),
         mesh_versions[-1] if mesh_versions else None,
     )
     preview_path = (
@@ -167,24 +172,89 @@ def get_project_history(db: Session = Depends(get_db)):
     )
 
 @router.post("/prompt-edit")
-def submit_prompt_edit(edit: PromptEditRequest, db: Session = Depends(get_db)):
-    project = db.query(Project).filter(Project.id == edit.project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
+async def submit_prompt_edit(edit: PromptEditRequest, db: Session = Depends(get_db)):
+    if (edit.mesh_id is None) == (edit.project_id is None):
+        raise HTTPException(
+            status_code=422,
+            detail="Provide exactly one of mesh_id or project_id",
+        )
+    if not edit.prompt.strip():
+        raise HTTPException(status_code=422, detail="prompt must not be empty")
+
+    if edit.mesh_id is not None:
+        source_mesh = db.query(GeneratedMesh).filter(
+            GeneratedMesh.id == edit.mesh_id
+        ).first()
+        if not source_mesh:
+            raise HTTPException(status_code=404, detail="Mesh not found")
+    else:
+        project = db.query(Project).filter(Project.id == edit.project_id).first()
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        source_mesh = db.query(GeneratedMesh).filter(
+            GeneratedMesh.project_id == project.id
+        ).order_by(GeneratedMesh.version.desc()).first()
+        if not source_mesh:
+            raise HTTPException(
+                status_code=409,
+                detail="This project does not have a generated mesh yet.",
+            )
 
     prompt_record = PromptEdit(
-        project_id=edit.project_id,
+        project_id=source_mesh.project_id,
         prompt_text=edit.prompt,
-        edit_status="queued"
+        edit_status="applying",
     )
     db.add(prompt_record)
     db.commit()
     db.refresh(prompt_record)
 
+    try:
+        result = await mesh_client.prompt_edit(source_mesh.storage_path, edit.prompt)
+    except MeshServiceError as exc:
+        prompt_record.edit_status = "failed"
+        db.commit()
+        status_code = (
+            exc.status_code
+            if exc.status_code is not None and 400 <= exc.status_code < 500
+            else 502
+        )
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+    latest_mesh = db.query(GeneratedMesh).filter(
+        GeneratedMesh.project_id == source_mesh.project_id
+    ).order_by(GeneratedMesh.version.desc()).first()
+    edited_mesh = GeneratedMesh(
+        project_id=source_mesh.project_id,
+        mesh_type="edited",
+        version=(latest_mesh.version if latest_mesh else 0) + 1,
+        storage_path=result["edited_mesh_path"],
+        vertex_count=result.get("vertices"),
+        face_count=result.get("faces", {}).get("after")
+        if isinstance(result.get("faces"), dict)
+        else None,
+    )
+    db.add(edited_mesh)
+    db.flush()
+    prompt_record.edit_status = "completed"
+    prompt_record.result_mesh_path = result["edited_mesh_path"]
+    db.commit()
+    db.refresh(edited_mesh)
+
     return api_response(
         status="success",
-        message="Prompt edit queued for Mesh layer processing",
-        data={"edit_id": prompt_record.id, "project_id": edit.project_id, "prompt": edit.prompt, "status": "queued"}
+        message="Prompt edit completed",
+        data={
+            "edit_id": prompt_record.id,
+            "project_id": source_mesh.project_id,
+            "source_mesh_id": source_mesh.id,
+            "mesh_id": edited_mesh.id,
+            "edited_mesh_path": result["edited_mesh_path"],
+            "prompt": edit.prompt,
+            "status": prompt_record.edit_status,
+            "summary": result["summary"],
+            "message": result["summary"],
+        },
     )
 
 @router.post("/feedback")

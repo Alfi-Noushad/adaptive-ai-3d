@@ -10,6 +10,10 @@ MESH_SERVICE_URL = os.getenv("MESH_SERVICE_URL", "http://127.0.0.1:8002")
 class MeshServiceError(RuntimeError):
     """Raised when the Mesh layer cannot process a backend-supplied mesh."""
 
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class MeshClient:
     def __init__(self, base_url: str = MESH_SERVICE_URL, timeout: float = 600.0):
@@ -25,7 +29,8 @@ class MeshClient:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500]
             raise MeshServiceError(
-                f"Mesh service {endpoint} returned HTTP {exc.response.status_code}: {body}"
+                f"Mesh service {endpoint} returned HTTP {exc.response.status_code}: {body}",
+                status_code=exc.response.status_code,
             ) from exc
         except httpx.HTTPError as exc:
             raise MeshServiceError(
@@ -166,6 +171,20 @@ class MeshClient:
                 "Mesh service /materials returned invalid recommendations"
             )
         return recommendations
+
+    async def prompt_edit(self, mesh_path: str, prompt: str) -> dict[str, Any]:
+        data = await self._post(
+            "/prompt-edit", {"mesh_path": mesh_path, "prompt": prompt}
+        )
+        edited_mesh_path = data.get("edited_mesh_path")
+        summary = data.get("summary")
+        if not isinstance(edited_mesh_path, str) or not edited_mesh_path.strip():
+            raise MeshServiceError(
+                "Mesh service /prompt-edit returned no edited mesh reference"
+            )
+        if not isinstance(summary, str) or not summary.strip():
+            raise MeshServiceError("Mesh service /prompt-edit returned no edit summary")
+        return data
 
 
 mesh_client = MeshClient()
