@@ -57,6 +57,7 @@ class MeshClient:
         """Send a shared-storage mesh reference through Mesh evaluation and healing."""
         current_path = mesh_path
         initial_analysis = await self._post("/analyze", {"mesh_path": mesh_path})
+        texture_report = await self._post("/textures", {"mesh_path": mesh_path})
         evaluation = await self._post("/evaluate", {"mesh_path": current_path})
         defect_report = evaluation.get("defect_report", {})
         found_defects = defect_report.get("summary", {}).get("found", [])
@@ -70,12 +71,28 @@ class MeshClient:
         optimized_path = optimization.get("optimized_mesh_path", current_path)
         optimized_analysis = await self._post("/analyze", {"mesh_path": optimized_path})
         topology_score = evaluation.get("scores", {}).get("topology")
+        uv_mapping = texture_report.get("uv_mapping")
+        source_uvs = (
+            isinstance(uv_mapping, dict) and bool(uv_mapping.get("present"))
+        )
+        source_has_texture = bool(texture_report.get("is_textured"))
+        if source_uvs or source_has_texture:
+            optimization["texture_handling"] = {
+                "source_has_uvs": bool(source_uvs),
+                "source_has_texture": bool(source_has_texture),
+                "preserved": False,
+                "reason": (
+                    "The Mesh pipeline repairs and optimizes to PLY, which cannot "
+                    "retain UV coordinates or image-based materials."
+                ),
+            }
 
         return {
             "source_mesh_path": mesh_path,
             "repaired_mesh_path": current_path if repair_result else None,
             "optimized_mesh_path": optimized_path,
             "initial_analysis": initial_analysis,
+            "texture_report": texture_report,
             "optimized_analysis": optimized_analysis,
             "topology_grade": self._grade(topology_score),
             "quality_scores": evaluation.get("scores", {}),

@@ -5,3 +5,4 @@ trimesh>=4.4.0
 pymeshlab>=2023.12.post1
 scipy>=1.11.0
 networkx>=3.3
+Pillow>=10.0.0

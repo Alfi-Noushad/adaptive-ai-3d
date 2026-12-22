@@ -1,7 +1,12 @@
+import shutil
+import tempfile
+
 import pytest
+import trimesh
 from fastapi.testclient import TestClient
 
 from mesh.api.main import app
+from mesh.tests.make_textured_mesh import generate_textured_mesh
 from mesh.utils.storage import STORAGE_ROOT
 
 client = TestClient(app)
@@ -21,6 +26,17 @@ def source():
     if not (STORAGE_ROOT / "broken_knot.ply").exists():
         pytest.skip("Run: python -m mesh.tests.make_broken_mesh")
     return "broken_knot.ply"
+
+
+@pytest.fixture
+def textured_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="texture-test-", dir=STORAGE_ROOT)
+    try:
+        mesh_path = generate_textured_mesh(asset_dir)
+        yield mesh_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
 
 
 def test_health():
@@ -63,22 +79,107 @@ def test_core_happy_path(source):
     print("[export]", j["data"])
 
 
-@pytest.mark.parametrize("endpoint", ["/analyze", "/evaluate", "/repair", "/optimize", "/export"])
+@pytest.mark.parametrize(
+    "endpoint",
+    ["/analyze", "/evaluate", "/repair", "/optimize", "/export", "/textures"],
+)
 def test_missing_file_returns_error_envelope(endpoint):
     code, j = call(endpoint, {"mesh_path": "does_not_exist.ply"})
     assert code == 404 and j["status"] == "error" and j["data"] == {}
 
 
 def test_path_traversal_blocked():
-    code, j = call("/analyze", {"mesh_path": "../README.md"})
-    assert code == 400 and j["status"] == "error"
+    for endpoint in ("/analyze", "/textures"):
+        code, j = call(endpoint, {"mesh_path": "../README.obj"})
+        assert code == 400 and j["status"] == "error"
 
 
 def test_bad_body_returns_error_envelope():
-    code, j = call("/analyze", {})
+    code, j = call("/textures", {})
     assert code == 422 and j["status"] == "error"
 
 
 def test_unsupported_export_format():
     code, j = call("/export", {"mesh_path": "knot.ply", "format": "fbx"})
     assert code == 400 and j["status"] == "error"
+
+
+def test_textures_report_uv_and_resolution_with_contract_envelope(textured_source):
+    mesh_path, _ = textured_source
+    code, j = call("/textures", {"mesh_path": mesh_path})
+
+    assert code == 200 and j["status"] == "success"
+    data = j["data"]
+    assert data["is_textured"] is True
+    assert data["validation"]["status"] == "valid"
+    assert data["uv_mapping"]["present"] is True
+    assert data["uv_mapping"]["faces_with_complete_uvs"] == 2
+    assert data["textures"][1]["width"] == 64
+    assert data["textures"][1]["height"] == 32
+    assert data["resolution_summary"]["low"] == 1
+    assert data["cleanup"]["actions_taken"] == []
+
+
+def test_textures_report_missing_maps_uv_errors_and_cleanup_candidates(textured_source):
+    _, asset_dir = textured_source
+    mesh_path = generate_textured_mesh(
+        asset_dir,
+        missing_texture=True,
+        incomplete_uv=True,
+        add_orphan_image=True,
+    )
+    relative_path = mesh_path.relative_to(STORAGE_ROOT).as_posix()
+
+    code, j = call("/textures", {"mesh_path": relative_path})
+
+    assert code == 200 and j["status"] == "success"
+    data = j["data"]
+    assert data["validation"]["status"] == "invalid"
+    assert "missing_texture" in data["validation"]["errors"]
+    assert "incomplete_uv_mapping" in data["validation"]["errors"]
+    assert data["cleanup"]["mode"] == "report_only"
+    assert data["cleanup"]["actions_taken"] == []
+    assert any(path.endswith("orphan.png") for path in data["cleanup"]["unreferenced_images"])
+    assert (STORAGE_ROOT / data["cleanup"]["unreferenced_images"][0]).is_file()
+
+
+def test_textures_report_corrupt_image(textured_source):
+    mesh_path, asset_dir = textured_source
+    (STORAGE_ROOT / asset_dir / "texture.png").write_bytes(b"not an image")
+
+    code, j = call("/textures", {"mesh_path": mesh_path})
+
+    assert code == 200 and j["status"] == "success"
+    assert j["data"]["validation"]["status"] == "invalid"
+    assert j["data"]["textures"][1]["issues"] == ["invalid_image"]
+
+
+def test_textures_analyze_embedded_glb_material(textured_source):
+    mesh_path, asset_dir = textured_source
+    glb_path = STORAGE_ROOT / asset_dir / "sample.glb"
+    scene = trimesh.load(STORAGE_ROOT / mesh_path, force="scene", process=False)
+    scene.export(glb_path)
+
+    code, j = call("/textures", {"mesh_path": glb_path.relative_to(STORAGE_ROOT).as_posix()})
+
+    assert code == 200 and j["status"] == "success"
+    data = j["data"]
+    assert data["is_textured"] is True
+    assert data["uv_mapping"]["faces_with_complete_uvs"] == 2
+    assert any(texture["map_type"] == "baseColorTexture" for texture in data["textures"])
+
+
+def test_textures_reject_unsupported_mesh_format():
+    code, j = call("/textures", {"mesh_path": "sample.txt"})
+    assert code == 400 and j["status"] == "error" and j["data"] == {}
+
+
+def test_optimize_reports_texture_loss_for_ply_output(textured_source):
+    mesh_path, _ = textured_source
+    code, j = call("/optimize", {"mesh_path": mesh_path, "target_faces": 1})
+
+    assert code == 200 and j["status"] == "success"
+    assert j["data"]["optimized_mesh_path"].endswith("_optimized.ply")
+    assert j["data"]["texture_handling"]["source_has_uvs"] is True
+    assert j["data"]["texture_handling"]["preserved"] is False
+    assert "PLY" in j["data"]["texture_handling"]["reason"]

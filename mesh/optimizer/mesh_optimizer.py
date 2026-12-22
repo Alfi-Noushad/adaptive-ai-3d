@@ -65,6 +65,11 @@ def optimize_mesh(path: str, output_path: str,
     t0 = time.perf_counter()
     original = trimesh.load(path, force="mesh")
     mesh = original.copy()
+    visual = getattr(original, "visual", None)
+    source_uvs = getattr(visual, "uv", None)
+    source_has_uvs = source_uvs is not None and len(source_uvs) > 0
+    material = getattr(visual, "material", None)
+    source_has_texture = getattr(material, "image", None) is not None
     n0 = len(mesh.faces)
     actions = []
 
@@ -100,6 +105,17 @@ def optimize_mesh(path: str, output_path: str,
         },
         "watertight": {"before": bool(original.is_watertight),
                        "after": bool(mesh.is_watertight)},
+        "texture_handling": {
+            "source_has_uvs": source_has_uvs,
+            "source_has_texture": source_has_texture,
+            "preserved": not (source_has_uvs or source_has_texture),
+            "reason": (
+                "The optimized output is PLY, which cannot retain UV coordinates "
+                "or image-based materials."
+                if source_has_uvs or source_has_texture
+                else None
+            ),
+        },
         "deviation": _deviation(original, mesh) if changed else None,
         "elapsed_seconds": round(time.perf_counter() - t0, 3),
     }
