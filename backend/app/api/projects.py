@@ -394,14 +394,17 @@ def _latest_project_mesh(project_id: int, db: Session) -> GeneratedMesh:
 @router.post(
     "/export/{format}",
     summary="Request a mesh export",
-    description="For format=blender, relays Blender project generation to the Mesh layer and tracks it in export_jobs.",
+    description="Relays mesh format exports to the Mesh layer and tracks them in export_jobs. Blender project generation is on demand.",
 )
 async def request_mesh_export(format: str, project_id: int, db: Session = Depends(get_db)):
     export_format = format.lower()
-    if export_format not in {"glb", "blender"}:
+    if export_format not in {"glb", "obj", "fbx", "ply", "stl", "blender"}:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported format '{format}'. Backend export currently supports GLB and Blender.",
+            detail=(
+                f"Unsupported format '{format}'. Backend export currently "
+                "supports GLB, OBJ, FBX, PLY, STL, and Blender."
+            ),
         )
 
     mesh = _latest_project_mesh(project_id, db)
@@ -429,9 +432,13 @@ async def request_mesh_export(format: str, project_id: int, db: Session = Depend
             and (400 <= exc.status_code < 500 or exc.status_code == 503)
             else 502
         )
+        unavailable_messages = {
+            "blender": "Blender export unavailable",
+            "fbx": "FBX export unavailable",
+        }
         message = (
-            "Blender export unavailable"
-            if export_format == "blender" and status_code == 503
+            unavailable_messages.get(export_format, str(exc))
+            if status_code == 503
             else str(exc)
         )
         raise HTTPException(status_code=status_code, detail=message) from exc

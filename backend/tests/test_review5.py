@@ -117,6 +117,34 @@ def test_existing_glb_export_still_uses_mesh_export(client, db_session, monkeypa
     assert calls == [("projects/1/mesh.obj", "glb")]
 
 
+@pytest.mark.parametrize("export_format", ["obj", "fbx", "ply", "stl"])
+def test_additional_mesh_exports_are_relayed(
+    client, db_session, monkeypatch, export_format
+):
+    _, project_id = db_session
+    calls = []
+
+    class FakeMeshClient:
+        async def export_mesh(self, mesh_path, requested_format):
+            calls.append((mesh_path, requested_format))
+            return {"export_path": f"projects/1/mesh.{requested_format}"}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(
+        f"/export/{export_format}?project_id={project_id}"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["data"]["format"] == export_format.upper()
+    assert body["data"]["download_url"] == (
+        f"/mesh-assets/projects/1/mesh.{export_format}"
+    )
+    assert calls == [("projects/1/mesh.obj", export_format)]
+
+
 def test_blender_mesh_failure_marks_export_job_failed(client, db_session, monkeypatch):
     _, project_id = db_session
 
@@ -157,6 +185,27 @@ def test_blender_unavailable_is_relayed_as_503_and_marks_job_failed(
     assert set(body) == {"status", "message", "data", "error", "timestamp"}
     assert body["status"] == "error"
     assert body["message"] == "Blender export unavailable"
+    assert db_session[0].query(ExportJob).one().status == "failed"
+
+
+def test_fbx_unavailable_is_relayed_as_503_and_marks_job_failed(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def export_mesh(self, mesh_path, export_format):
+            raise MeshServiceError("FBX exporter missing", status_code=503)
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/export/fbx?project_id={project_id}")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    assert body["message"] == "FBX export unavailable"
     assert db_session[0].query(ExportJob).one().status == "failed"
 
 
