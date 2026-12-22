@@ -205,15 +205,41 @@ def submit_feedback(fb: FeedbackRequest, db: Session = Depends(get_db)):
     )
 
 @router.get("/recommendations/{project_id}")
-def get_recommendations(project_id: int, db: Session = Depends(get_db)):
+async def get_recommendations(project_id: int, db: Session = Depends(get_db)):
     recs = db.query(Recommendation).filter(Recommendation.project_id == project_id).all()
     data = [
         {"id": r.id, "category": r.category, "suggestion": r.suggestion_text}
         for r in recs
-    ] if recs else [
-        {"category": "material", "suggestion": "Apply PBR metallic roughness texture map for realistic rendering."},
-        {"category": "topology", "suggestion": "Quad-dominant remeshing recommended for rigging."}
     ]
+    ai_report = db.query(AIEvaluationReport).filter(
+        AIEvaluationReport.project_id == project_id
+    ).first()
+    object_category = (
+        ai_report.classification
+        if ai_report and ai_report.classification
+        else "object"
+    )
+    try:
+        material_recommendations = await mesh_client.recommend_materials(object_category)
+    except MeshServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    data.extend(
+        {
+            "category": "material",
+            "object_category": object_category,
+            "material": recommendation["material"],
+            "finish": recommendation["finish"],
+            "rank": recommendation["rank"],
+            "suggestion": recommendation["reason"],
+        }
+        for recommendation in material_recommendations
+    )
+    if not recs:
+        data.append({
+            "category": "topology",
+            "suggestion": "Quad-dominant remeshing recommended for rigging.",
+        })
 
     return api_response(
         status="success",

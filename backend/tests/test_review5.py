@@ -11,7 +11,15 @@ from app.api import projects as projects_api
 from app.database.session import Base, get_db
 from app.jobs import queue
 from app.main import app
-from app.models.entities import ExportJob, GeneratedMesh, Log, Project, User
+from app.models.entities import (
+    AIEvaluationReport,
+    ExportJob,
+    GeneratedMesh,
+    Log,
+    Project,
+    Recommendation,
+    User,
+)
 from app.services.mesh_client import MeshClient, MeshServiceError
 
 
@@ -211,6 +219,92 @@ def test_mesh_client_includes_texture_report_before_repair_and_optimization(monk
     assert result["optimization_stats"]["texture_handling"]["preserved"] is False
     assert result["optimization_stats"]["texture_handling"]["source_has_texture"] is True
     assert calls == ["/analyze", "/textures", "/evaluate", "/optimize", "/analyze"]
+
+
+def test_mesh_client_requests_material_recommendations(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+    calls = []
+    expected = [
+        {"rank": 1, "material": "Wood", "finish": "Satin", "reason": "grain"},
+        {"rank": 2, "material": "Metal", "finish": "Brushed", "reason": "durable"},
+    ]
+
+    async def fake_post(endpoint, payload):
+        calls.append((endpoint, payload))
+        return {"object_category": "chair", "recommendations": expected}
+
+    monkeypatch.setattr(client, "_post", fake_post)
+
+    assert asyncio.run(client.recommend_materials("chair")) == expected
+    assert calls == [("/materials", {"object_category": "chair"})]
+
+
+def test_mesh_client_rejects_malformed_material_recommendations(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+
+    async def fake_post(endpoint, payload):
+        return {"recommendations": [{"material": "Wood"}]}
+
+    monkeypatch.setattr(client, "_post", fake_post)
+
+    with pytest.raises(MeshServiceError, match="invalid recommendations"):
+        asyncio.run(client.recommend_materials("chair"))
+
+
+def test_project_recommendations_use_mesh_category_recommendations(
+    client, db_session, monkeypatch
+):
+    session, project_id = db_session
+    session.add(AIEvaluationReport(project_id=project_id, classification="chair"))
+    session.add(Recommendation(
+        project_id=project_id,
+        category="texture",
+        suggestion_text="Retain the source texture detail.",
+    ))
+    session.commit()
+    calls = []
+
+    class FakeMeshClient:
+        async def recommend_materials(self, object_category):
+            calls.append(object_category)
+            return [
+                {"rank": rank, "material": material, "finish": "Matte", "reason": "suitable"}
+                for rank, material in enumerate(("Wood", "Metal", "Fabric"), start=1)
+            ]
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.get(f"/recommendations/{project_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    material_recs = [item for item in body["data"] if item["category"] == "material"]
+    assert [item["material"] for item in material_recs] == ["Wood", "Metal", "Fabric"]
+    assert all(item["object_category"] == "chair" for item in material_recs)
+    assert any(item["suggestion"] == "Retain the source texture detail."
+               for item in body["data"])
+    assert calls == ["chair"]
+
+
+def test_project_recommendations_surface_mesh_service_failure(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def recommend_materials(self, object_category):
+            raise MeshServiceError("Mesh service unavailable")
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.get(f"/recommendations/{project_id}")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    assert "Mesh service unavailable" in body["message"]
 
 
 def test_job_status_exposes_progress_estimate_and_logs(client):

@@ -10,6 +10,7 @@ from mesh.api.routes_optimize import router as optimize_router
 from mesh.api.routes_export import router as export_router
 from mesh.api.routes_report import router as report_router
 from mesh.api.routes_textures import router as textures_router
+from mesh.api.routes_materials import router as materials_router
 
 
 app = FastAPI(title="Mesh Layer", version="0.1.0")
@@ -20,6 +21,7 @@ app.include_router(optimize_router)
 app.include_router(export_router)
 app.include_router(report_router)
 app.include_router(textures_router)
+app.include_router(materials_router)
 
 
 @app.exception_handler(RequestValidationError)

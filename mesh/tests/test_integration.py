@@ -183,3 +183,41 @@ def test_optimize_reports_texture_loss_for_ply_output(textured_source):
     assert j["data"]["texture_handling"]["source_has_uvs"] is True
     assert j["data"]["texture_handling"]["preserved"] is False
     assert "PLY" in j["data"]["texture_handling"]["reason"]
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "chair",
+        "laptop",
+        "phone",
+        "water bottle",
+        "table",
+        "keyboard",
+        "mouse",
+        "cat",
+        "backpack",
+        "book",
+        "object",
+    ],
+)
+def test_material_recommendations_by_category(category):
+    code, j = call("/materials", {"object_category": category.upper()})
+
+    assert code == 200 and j["status"] == "success"
+    data = j["data"]
+    assert data["object_category"] == category
+    assert [item["rank"] for item in data["recommendations"]] == [1, 2, 3]
+    assert all(item["material"] and item["finish"] and item["reason"]
+               for item in data["recommendations"])
+
+
+def test_material_recommendations_reject_unknown_category():
+    code, j = call("/materials", {"object_category": "spaceship"})
+    assert code == 400 and j["status"] == "error" and j["data"] == {}
+
+
+@pytest.mark.parametrize("body", [{}, {"object_category": "   "}])
+def test_material_recommendations_reject_invalid_body(body):
+    code, j = call("/materials", body)
+    assert code in {400, 422} and j["status"] == "error" and j["data"] == {}
