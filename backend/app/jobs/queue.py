@@ -199,6 +199,7 @@ async def _pipeline_orchestration(job_id: str, project_id: int, image_path: str,
                 "evaluation": {
                     "scores": mesh_res.get("quality_scores"),
                     "initial_analysis": mesh_res.get("initial_analysis"),
+                    "texture_report": mesh_res.get("texture_report"),
                     "optimized_analysis": mesh_res.get("optimized_analysis"),
                     "defect_report": mesh_res.get("defect_report"),
                 },

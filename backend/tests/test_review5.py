@@ -191,6 +191,28 @@ def test_mesh_client_uses_review5_mesh_endpoints(monkeypatch):
     ]
 
 
+def test_mesh_client_includes_texture_report_before_repair_and_optimization(monkeypatch):
+    client = MeshClient(base_url="http://mesh.test")
+    calls = []
+
+    async def fake_post(endpoint, payload):
+        calls.append(endpoint)
+        return {
+            "/analyze": {"mesh": {}},
+            "/textures": {"is_textured": True},
+            "/evaluate": {"defect_report": {"summary": {"found": []}}, "scores": {}},
+            "/optimize": {"optimized_mesh_path": "projects/1/mesh_optimized.ply"},
+        }[endpoint]
+
+    monkeypatch.setattr(client, "_post", fake_post)
+    result = asyncio.run(client.evaluate_repair_optimize("projects/1/mesh.obj"))
+
+    assert result["texture_report"] == {"is_textured": True}
+    assert result["optimization_stats"]["texture_handling"]["preserved"] is False
+    assert result["optimization_stats"]["texture_handling"]["source_has_texture"] is True
+    assert calls == ["/analyze", "/textures", "/evaluate", "/optimize", "/analyze"]
+
+
 def test_job_status_exposes_progress_estimate_and_logs(client):
     job_id = queue.create_job("image_reconstruction")
     job = queue._JOB_REGISTRY[job_id]
