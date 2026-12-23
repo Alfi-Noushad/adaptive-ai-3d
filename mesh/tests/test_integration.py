@@ -71,10 +71,80 @@ def export_source():
         shutil.rmtree(asset_dir)
 
 
+@pytest.fixture
+def printing_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="printing-test-", dir=STORAGE_ROOT)
+    try:
+        sphere = trimesh.creation.icosphere(subdivisions=2, radius=2.0)
+        source_path = STORAGE_ROOT / asset_dir / "printing_sphere.ply"
+        sphere.export(source_path)
+        yield source_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
+
+
+@pytest.fixture
+def thin_printing_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="thin-printing-test-", dir=STORAGE_ROOT)
+    try:
+        sphere = trimesh.creation.icosphere(subdivisions=2, radius=2.0)
+        sphere.apply_scale((1.0, 1.0, 0.1))
+        source_path = STORAGE_ROOT / asset_dir / "thin_sphere.ply"
+        sphere.export(source_path)
+        yield source_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
+
+
 def test_health():
     r = client.get("/health")
     assert r.status_code == 200
     assert set(r.json().keys()) == ENVELOPE_KEYS
+
+
+def test_printing_returns_printability_report_and_stl(printing_source):
+    mesh_path, _ = printing_source
+
+    code, body = call("/printing", {"mesh_path": mesh_path})
+
+    assert code == 200 and body["status"] == "success"
+    data = body["data"]
+    assert data["printable"] is True
+    assert data["checks"]["watertight"] is True
+    assert data["checks"]["manifold"] is True
+    assert data["checks"]["normals_consistent"] is True
+    assert data["checks"]["normals_outward"] is True
+    assert data["checks"]["wall_thickness"] is True
+    assert data["wall_thickness"]["measured"] is True
+    assert data["wall_thickness"]["minimum_mm"] >= 1.0
+    assert data["printable_stl_path"].endswith("_printable.stl")
+    assert data["report_reference"].endswith("_printability_report.json")
+    assert (STORAGE_ROOT / data["printable_stl_path"]).is_file()
+    assert (STORAGE_ROOT / data["report_reference"]).is_file()
+
+
+def test_printing_marks_thin_mesh_non_printable(thin_printing_source):
+    mesh_path, _ = thin_printing_source
+
+    code, body = call("/printing", {"mesh_path": mesh_path})
+
+    assert code == 200 and body["status"] == "success"
+    data = body["data"]
+    assert data["printable"] is False
+    assert data["checks"]["wall_thickness"] is False
+    assert data["wall_thickness"]["measured"] is True
+    assert data["wall_thickness"]["minimum_mm"] < 1.0
+    assert (STORAGE_ROOT / data["printable_stl_path"]).is_file()
+
+
+def test_printing_missing_file_and_bad_body_use_error_envelope():
+    code, body = call("/printing", {"mesh_path": "does_not_exist.ply"})
+    assert code == 404 and body["status"] == "error" and body["data"] == {}
+
+    code, body = call("/printing", {})
+    assert code == 422 and body["status"] == "error" and body["data"] == {}
 
 
 def test_capabilities_reports_blender_availability():
@@ -167,7 +237,7 @@ def test_missing_file_returns_error_envelope(endpoint):
 
 
 def test_path_traversal_blocked():
-    for endpoint in ("/analyze", "/textures", "/blender", "/export"):
+    for endpoint in ("/analyze", "/textures", "/blender", "/export", "/printing"):
         code, j = call(endpoint, {"mesh_path": "../README.obj"})
         assert code == 400 and j["status"] == "error"
 

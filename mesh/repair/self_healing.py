@@ -63,6 +63,7 @@ def repair_mesh(path: str, output_path: str, max_hole_edges: int = MAX_HOLE_EDGE
     log("fix_normals", "made winding consistent and normals outward")
 
     mesh.remove_unreferenced_vertices()
+    mesh.merge_vertices()
     mesh.export(output_path)
 
     # Verify on the actual saved file
