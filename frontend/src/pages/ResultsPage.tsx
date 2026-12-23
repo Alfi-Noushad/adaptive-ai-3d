@@ -4,6 +4,7 @@ import { FiArrowLeft, FiBox, FiExternalLink, FiImage } from 'react-icons/fi'
 import { Button } from '../components/ui/Button'
 import PromptEditPanel from '../components/results/PromptEditPanel'
 import ExportActions from '../components/results/ExportActions'
+import ARLinkModal from '../components/results/ARLinkModal'
 import { projectService } from '../services/projectService'
 import { api } from '../services/api'
 import type { ProjectReport } from '../types/api'
@@ -44,6 +45,7 @@ export default function ResultsPage() {
   const [loading, setLoading] = useState(true)
   const [loadedId, setLoadedId] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [arModalOpen, setArModalOpen] = useState(false)
   const refreshReport = useCallback(() => { setLoading(true); setError(''); setRefresh((value) => value + 1) }, [])
   useEffect(() => { let active = true; projectService.getReport(id).then((result) => { if (active) { setReport(result.full_report || result); setLoadedId(id) } }).catch((cause: unknown) => { if (active) { setError(cause instanceof Error ? cause.message : 'Could not load this report.'); setLoadedId(id) } }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [id, refresh])
   const isLoading = loading || loadedId !== id
@@ -58,11 +60,16 @@ export default function ResultsPage() {
   const modelSelection = asRecord(aiDetails?.model_selection)
   const meshDetails = asRecord(mesh?.optimization_stats)
   const meshEvaluation = asRecord(meshDetails?.evaluation)
-  return <div className="space-y-6"><Link to="/history" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><FiArrowLeft /> Project history</Link><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-indigo-600">Project {id}</p><h1 className="mt-1 text-3xl font-semibold">Reconstruction results</h1></div><Link to={`/ar/${encodeURIComponent(id)}`}><Button variant="outline">Open AR preview</Button></Link></div>
+  return <div className="space-y-6"><Link to="/history" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><FiArrowLeft /> Project history</Link><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-indigo-600">Project {id}</p><h1 className="mt-1 text-3xl font-semibold">Reconstruction results</h1></div><Button variant="outline" onClick={() => setArModalOpen(true)}>View in AR</Button></div>
     {isLoading && <p className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">Loading full report…</p>}
     {error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{error}</p>}
     {report && loadedId === id && <><div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.8fr)]"><Suspense fallback={<div className="grid h-[420px] place-items-center rounded-xl border border-border bg-card text-sm text-muted-foreground">Loading 3D viewer…</div>}><ModelViewer url={meshUrl} /></Suspense><div className="space-y-4">{imageUrl ? <section className="overflow-hidden rounded-xl border border-border bg-card"><div className="flex items-center gap-2 border-b border-border p-4 text-sm font-medium"><FiImage /> Source image</div><img src={imageUrl} alt="Uploaded source" className="max-h-64 w-full object-contain p-3" /></section> : <section className="rounded-xl border border-border bg-card p-5"><h2 className="flex items-center gap-2 font-semibold"><FiImage /> Source image</h2><p className="mt-2 text-sm text-muted-foreground">No source image URL in the report.</p></section>}<ReportCard title="Image evaluation" data={{ overall_score: ai?.quality_score, ...imageEvaluation }} /><ReportCard title="Reconstruction confidence" data={confidence} /><ReportCard title="Model selection" data={modelSelection || { selected_model: ai?.selected_model, reason: ai?.reasoning_xai }} /><ReportCard title="Mesh quality evaluation" data={{ ...mesh, ...(meshEvaluation ? { evaluation: meshEvaluation } : {}) }} /></div></div>
       <div className="grid gap-5 lg:grid-cols-2"><PromptEditPanel projectId={id} onUpdated={refreshReport} /><ExportActions projectId={id} /></div>
       <section className="rounded-xl border border-border bg-card p-5"><h2 className="flex items-center gap-2 font-semibold"><FiBox /> Full report fields</h2><p className="mt-1 text-sm text-muted-foreground">This page reads the merged <code>full_report</code> returned by the backend contract.</p>{report.project?.status && <p className="mt-3 text-sm">Project status: <strong>{report.project.status}</strong></p>}{meshUrl && <a className="mt-3 inline-flex items-center gap-2 text-sm text-indigo-600" href={meshUrl} target="_blank" rel="noreferrer">Open mesh asset <FiExternalLink /></a>}</section></>}
+    <ARLinkModal
+      open={arModalOpen}
+      projectId={id}
+      onClose={() => setArModalOpen(false)}
+    />
   </div>
 }
