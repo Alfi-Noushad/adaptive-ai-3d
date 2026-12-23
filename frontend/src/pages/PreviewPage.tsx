@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { FiBox, FiCheckCircle, FiUploadCloud, FiX } from 'react-icons/fi'
 import { Button } from '../components/ui/Button'
 
@@ -9,18 +9,17 @@ export default function PreviewPage() {
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
-  const [previewUrl, setPreviewUrl] = useState<string>()
   const inputRef = useRef<HTMLInputElement>(null)
+  const previewUrl = useMemo(
+    () => file ? URL.createObjectURL(file) : undefined,
+    [file],
+  )
 
   useEffect(() => {
-    if (!file) {
-      setPreviewUrl(undefined)
-      return
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
     }
-    const objectUrl = URL.createObjectURL(file)
-    setPreviewUrl(objectUrl)
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
+  }, [previewUrl])
 
   function chooseFile(next?: File) {
     setError('')

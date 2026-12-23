@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FiLoader, FiUploadCloud, FiX } from 'react-icons/fi'
 import { Button } from '../components/ui/Button'
@@ -15,10 +15,13 @@ export default function UploadPage() {
   const [progress, setProgress] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [modelId, setModelId] = useState('auto')
-  const [imagePreview, setImagePreview] = useState('')
   const [modelAvailability, setModelAvailability] = useState<Record<string, { available: boolean; reason: string }>>({})
   const input = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  const imagePreview = useMemo(
+    () => file ? URL.createObjectURL(file) : '',
+    [file],
+  )
   useEffect(() => {
     benchmarkService.getModels()
       .then((report) => setModelAvailability(Object.fromEntries(
@@ -30,14 +33,10 @@ export default function UploadPage() {
       .catch(() => setModelAvailability({}))
   }, [])
   useEffect(() => {
-    if (!file) {
-      setImagePreview('')
-      return
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
     }
-    const previewUrl = URL.createObjectURL(file)
-    setImagePreview(previewUrl)
-    return () => URL.revokeObjectURL(previewUrl)
-  }, [file])
+  }, [imagePreview])
   function selectFile(next?: File) {
     setError('')
     if (!next) return
