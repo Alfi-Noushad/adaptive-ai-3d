@@ -72,6 +72,18 @@ def export_source():
 
 
 @pytest.fixture
+def ar_source():
+    STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
+    asset_dir = tempfile.mkdtemp(prefix="ar-test-", dir=STORAGE_ROOT)
+    try:
+        source_path = STORAGE_ROOT / asset_dir / "ar_source.ply"
+        trimesh.creation.icosphere(subdivisions=3, radius=1.0).export(source_path)
+        yield source_path.relative_to(STORAGE_ROOT).as_posix(), asset_dir
+    finally:
+        shutil.rmtree(asset_dir)
+
+
+@pytest.fixture
 def printing_source():
     STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
     asset_dir = tempfile.mkdtemp(prefix="printing-test-", dir=STORAGE_ROOT)
@@ -147,6 +159,32 @@ def test_printing_missing_file_and_bad_body_use_error_envelope():
     assert code == 422 and body["status"] == "error" and body["data"] == {}
 
 
+def test_ar_preparation_generates_verified_glb(ar_source):
+    mesh_path, _ = ar_source
+
+    code, body = call("/ar", {"mesh_path": mesh_path})
+
+    assert code == 200 and body["status"] == "success"
+    data = body["data"]
+    assert data["format"] == "glb"
+    assert data["verified"] is True
+    assert data["glb_path"].endswith("_ar.glb")
+    assert data["size_bytes"] > 0
+    assert data["faces"] > 0
+    assert data["usdz"]["available"] is False
+    glb_path = STORAGE_ROOT / data["glb_path"]
+    assert glb_path.is_file()
+    assert len(trimesh.load(glb_path, force="mesh").faces) == data["faces"]
+
+
+def test_ar_missing_file_and_bad_body_use_error_envelope():
+    code, body = call("/ar", {"mesh_path": "does_not_exist.ply"})
+    assert code == 404 and body["status"] == "error" and body["data"] == {}
+
+    code, body = call("/ar", {})
+    assert code == 422 and body["status"] == "error" and body["data"] == {}
+
+
 def test_capabilities_reports_blender_availability():
     response = client.get("/capabilities")
 
@@ -155,6 +193,7 @@ def test_capabilities_reports_blender_availability():
     assert set(body) == ENVELOPE_KEYS
     assert body["status"] == "success"
     assert isinstance(body["data"]["blender_available"], bool)
+    assert body["data"]["usdz_available"] is False
 
 
 def test_blender_export_unavailable_returns_503_envelope(
@@ -237,7 +276,7 @@ def test_missing_file_returns_error_envelope(endpoint):
 
 
 def test_path_traversal_blocked():
-    for endpoint in ("/analyze", "/textures", "/blender", "/export", "/printing"):
+    for endpoint in ("/analyze", "/textures", "/blender", "/export", "/printing", "/ar"):
         code, j = call(endpoint, {"mesh_path": "../README.obj"})
         assert code == 400 and j["status"] == "error"
 

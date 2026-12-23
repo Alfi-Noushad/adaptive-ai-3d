@@ -173,6 +173,11 @@ and estimated wall thickness, then writes a `_printable.stl` and
 `_printability_report.json` under shared storage. The default wall-thickness
 threshold is 1.0 mm; no slicer is invoked.
 
+Mesh `POST /ar` prepares an optimized, verified GLB for AR use and reports
+`usdz.available=false` when server-side USD tooling is unavailable. This
+environment has no `pxr` USD package, `usdzconverter`, or `xcrun`, so USDZ
+generation is not attempted.
+
 To opt into a Blender-enabled Mesh image, build it explicitly from the repository
 root with `docker build -f mesh/Dockerfile.blender -t adaptive-ai-mesh-blender .`.
 This optional build installs the large `bpy` package; it is not selected by the
