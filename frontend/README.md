@@ -1,5 +1,23 @@
 # React + TypeScript + Vite
 
+## Setup
+
+Use Node.js 20.19+ or 22.12+ and npm. From this directory:
+
+```bash
+npm ci
+cp .env.example .env
+npm run dev
+npm test
+npm run lint
+npm run build
+```
+
+Set `VITE_API_BASE_URL` to the reachable Backend origin. Set
+`VITE_PUBLIC_BASE_URL` to the public frontend origin used in QR codes. Do not
+leave it as `localhost` when testing from a phone. Camera/WebXR/AR testing
+generally requires HTTPS.
+
 ## AR phone link
 
 The Results page opens `/ar/:projectId` and encodes that page URL in the QR. Set

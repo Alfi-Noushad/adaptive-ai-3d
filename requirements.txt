@@ -1,43 +1,46 @@
-# Mesh Processing ---------------------------------------------
-# Requires Python 3.10 or 3.11 (Open3D & PyMeshLab do not support 3.12+)
+# Core runtime ------------------------------------------------
+# Python 3.10 or 3.11 is recommended. Open3D and model environments
+# do not support newer Python releases reliably.
+numpy>=1.26.0,<2.0.0
+scipy>=1.15.0,<2.0.0
+Pillow>=10.0.0
+networkx>=3.3,<4.0.0
+psutil>=5.9.0
+
+# Mesh processing ----------------------------------------------
 open3d>=0.18.0
 trimesh>=4.4.0
 pymeshlab>=2023.12.post1
-# Optional Blender runtime for on-demand export: mesh/requirements-blender.txt
-psutil>=5.9.0
-numpy>=1.26.0,<2.0.0
-scipy>=1.11.0
-Pillow>=10.0.0
+
+# AI image analysis and reconstruction base ---------------------
 opencv-python>=4.8.0
 torch>=2.2.0
 torchvision>=0.17.0
 transformers>=4.40.0
 ultralytics>=8.3.0
-networkx==3.3
-scipy==1.15.3
-networkx==3.3
 
-# Backend Core & API ------------------------------------------
+# Backend Core and API -----------------------------------------
 fastapi>=0.110.0,<1.0.0
 uvicorn[standard]>=0.28.0,<1.0.0
 python-multipart>=0.0.9
+httpx>=0.27.0
 
-# Data Validation & Serialization -----------------------------
+# Validation and serialization ---------------------------------
 pydantic>=2.6.4,<3.0.0
 pydantic-settings>=2.2.1
 email-validator>=2.0.0
 
-# Database & Migrations ---------------------------------------
+# Database and authentication ----------------------------------
 sqlalchemy>=2.0.28,<3.0.0
 alembic>=1.13.1,<2.0.0
-psycopg2-binary>=2.9.9
-redis>=5.0.3
-
-# Authentication & Security -----------------------------------
+psycopg2-binary>=2.9.0
+redis>=5.0.0
 bcrypt>=4.0.0
 python-jose[cryptography]>=3.3.0
 python-dotenv>=1.0.1
 
-# Testing & Client Tools --------------------------------------
+# Testing ------------------------------------------------------
 pytest>=8.1.1
-httpx>=0.27.0
+
+# Optional Blender runtime (not installed by default) ----------
+# Install mesh/requirements-blender.txt only for on-demand bpy export.
