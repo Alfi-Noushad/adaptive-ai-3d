@@ -1,5 +1,48 @@
 # React + TypeScript + Vite
 
+## Setup
+
+Use Node.js 20.19+ or 22.12+ and npm. From this directory:
+
+```bash
+npm ci
+cp .env.example .env
+npm run dev
+npm test
+npm run lint
+npm run build
+```
+
+Set `VITE_API_BASE_URL` to the reachable Backend origin. Set
+`VITE_PUBLIC_BASE_URL` to the public frontend origin used in QR codes. Do not
+leave it as `localhost` when testing from a phone. Camera/WebXR/AR testing
+generally requires HTTPS.
+
+## AR phone link
+
+The Results page opens `/ar/:projectId` and encodes that page URL in the QR. Set
+`VITE_PUBLIC_BASE_URL` to the public frontend origin; localhost is not reachable
+from a phone. WebXR and camera access require HTTPS and both the frontend and
+Backend asset URLs must be reachable with CORS configured for the frontend origin.
+
+The dedicated AR page uses an exact pinned `@google/model-viewer@4.4.0` script.
+It currently uses a placeholder asset lookup: `GET /projects/{projectId}` reading
+`ar_asset_url`. Backend must confirm:
+
+- Whether `GET /projects/{projectId}` is public or whether a dedicated public
+  asset route is needed for the QR page.
+- The exact GLB field name (`ar_asset_url` is the current placeholder).
+- The optional iOS USDZ field name and whether it is `ios_src` or
+  `usdz_asset_url`.
+- Whether asset URLs are absolute or relative and whether they require signed URLs.
+- The exact file-size field (`file_size_bytes` or `size_bytes`) and units.
+- CORS origin allowlist and whether assets are served across the frontend origin.
+- Whether missing or expired projects return HTTP 404 or 410 with the standard
+  `{status,message,data,error,timestamp}` envelope.
+
+An expiring signed asset URL is preferred for privacy and access control. The QR
+contains only the project ID and no token or secret.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

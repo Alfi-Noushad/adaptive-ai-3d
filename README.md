@@ -141,7 +141,8 @@ setup. Generated meshes and run reports are saved under
 ### Prerequisites
 
 - Docker & Docker Compose
-- Node.js 18+ (for local frontend dev outside Docker)
+- Node.js 20.19+ or 22.12+ (Vite 8 and the frontend test stack)
+- npm
 - Python 3.11+ (for local backend/AI/mesh dev outside Docker)
 - (AI service only) NVIDIA GPU + CUDA, recommended 8GB+ VRAM for running reconstruction models
 
@@ -198,13 +199,20 @@ choose to open the downloaded `.blend` file.
 # From the repository root, install Python dependencies
 pip install -r requirements.txt
 
+# Install frontend dependencies
+cd frontend
+npm ci
+cd ..
+
 # In separate terminals, from the repository root
 python -m uvicorn app.main:app --app-dir backend --reload --port 8000
 python -m uvicorn service:app --app-dir AI --reload --port 8001
 python -m uvicorn mesh.api.main:app --reload --port 8002
 
-# In another terminal
-cd frontend && npm ci && npm run dev
+# In another terminal, for the frontend
+cp frontend/.env.example frontend/.env
+# Set VITE_PUBLIC_BASE_URL to a reachable LAN IP or HTTPS tunnel for phone/AR testing
+npm --prefix frontend run dev
 ```
 
 The connected local launcher is the supported way to start all four services

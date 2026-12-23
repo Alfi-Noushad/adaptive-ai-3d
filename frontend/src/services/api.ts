@@ -1,6 +1,16 @@
 import axios, { AxiosError } from 'axios'
 import type { ApiEnvelope } from '../types/api'
 
+export class ApiRequestError extends Error {
+  statusCode?: number
+
+  constructor(message: string, statusCode?: number) {
+    super(message)
+    this.name = 'ApiRequestError'
+    this.statusCode = statusCode
+  }
+}
+
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
   timeout: 30_000,
@@ -17,14 +27,17 @@ api.interceptors.response.use(
   (error: AxiosError<ApiEnvelope<unknown>>) => {
     if (!error.response) {
       const baseURL = error.config?.baseURL || api.defaults.baseURL || 'the configured API URL'
-      return Promise.reject(new Error(error.code === 'ECONNABORTED'
+      return Promise.reject(new ApiRequestError(error.code === 'ECONNABORTED'
         ? `The API at ${baseURL} timed out. Please try again.`
-        : `Cannot reach the API at ${baseURL}. Start the backend and check VITE_API_BASE_URL.`))
+        : `Cannot reach the API at ${baseURL}. Check CORS and VITE_API_BASE_URL.`, undefined))
     }
     const payload = error.response.data
     const detail = (payload as unknown as { detail?: string })?.detail
     const message = payload?.message || (typeof payload?.error === 'string' ? payload.error : undefined) || detail
-    return Promise.reject(new Error(message || `Request failed (${error.response.status}). Please try again.`))
+    return Promise.reject(new ApiRequestError(
+      message || `Request failed (${error.response.status}). Please try again.`,
+      error.response.status,
+    ))
   },
 )
 

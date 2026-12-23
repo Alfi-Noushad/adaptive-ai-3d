@@ -31,13 +31,13 @@ export default function App() {
     <Route path="/login" element={<LoginPage />} />
     <Route path="/register" element={<RegisterPage />} />
     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+    <Route path="/ar/:projectId" element={<ARPage />} />
     <Route element={<ProtectedRoute />}><Route element={<AppLayout />}>
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/preview" element={<PreviewPage />} />
       <Route path="/upload" element={<UploadPage />} />
       <Route path="/processing" element={<ProcessingPage />} />
       <Route path="/results/:id" element={<ResultsPage />} />
-      <Route path="/ar/:id" element={<ARPage />} />
       <Route path="/history" element={<HistoryPage />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/benchmark" element={<BenchmarkPage />} />
