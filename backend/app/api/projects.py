@@ -504,6 +504,53 @@ async def request_printability_report(project_id: int, db: Session = Depends(get
     )
 
 
+@router.post(
+    "/projects/{project_id}/ar",
+    summary="Prepare an AR-ready mesh",
+    description="Optimizes the latest project mesh and exports a verified GLB for AR.",
+)
+async def prepare_project_for_ar(
+    project_id: int, db: Session = Depends(get_db)
+):
+    mesh = _latest_project_mesh(project_id, db)
+
+    try:
+        result = await mesh_client.prepare_for_ar(mesh.storage_path)
+    except MeshServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    glb_path = result.get("glb_path")
+    if not isinstance(glb_path, str) or not glb_path.strip():
+        raise HTTPException(
+            status_code=502,
+            detail="Mesh service did not return a glb_path",
+        )
+
+    db.add(Log(
+        level="INFO",
+        source="MESH",
+        message="AR-ready GLB generated",
+        context_data={
+            "project_id": project_id,
+            "mesh_id": mesh.id,
+            "glb_path": glb_path,
+        },
+    ))
+    db.commit()
+
+    return api_response(
+        status="success",
+        message="AR-ready GLB generated",
+        data={
+            "project_id": project_id,
+            "mesh_id": mesh.id,
+            "glb_path": glb_path,
+            "download_url": f"/mesh-assets/{quote(glb_path, safe='/')}",
+            "report": result,
+        },
+    )
+
+
 @router.get("/export/{job_id}/status")
 def get_export_status(job_id: str, db: Session = Depends(get_db)):
     try:

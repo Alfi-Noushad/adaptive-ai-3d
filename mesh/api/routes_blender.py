@@ -17,7 +17,10 @@ router = APIRouter()
 @router.get("/capabilities")
 def capabilities():
     return success_response(
-        {"blender_available": blender_available()},
+        {
+            "blender_available": blender_available(),
+            "usdz_available": False,
+        },
         "Mesh capabilities retrieved",
     )
 

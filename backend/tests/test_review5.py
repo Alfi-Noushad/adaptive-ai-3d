@@ -286,6 +286,62 @@ def test_printing_rejects_missing_report_reference_in_contract_envelope(
     assert db_session[0].query(Log).count() == 0
 
 
+def test_ar_preparation_is_relayed_and_reference_persisted(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+    calls = []
+
+    class FakeMeshClient:
+        async def prepare_for_ar(self, mesh_path):
+            calls.append(mesh_path)
+            return {
+                "glb_path": "projects/1/mesh_ar.glb",
+                "verified": True,
+                "usdz": {
+                    "available": False,
+                    "reason": "USDZ tooling is not installed",
+                },
+            }
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/projects/{project_id}/ar")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["data"]["glb_path"] == "projects/1/mesh_ar.glb"
+    assert body["data"]["download_url"] == "/mesh-assets/projects/1/mesh_ar.glb"
+    assert body["data"]["report"]["usdz"]["available"] is False
+    assert calls == ["projects/1/mesh.obj"]
+
+    log_entry = db_session[0].query(Log).one()
+    assert log_entry.source == "MESH"
+    assert log_entry.context_data["glb_path"] == "projects/1/mesh_ar.glb"
+
+
+def test_ar_rejects_missing_glb_reference_in_contract_envelope(
+    client, db_session, monkeypatch
+):
+    _, project_id = db_session
+
+    class FakeMeshClient:
+        async def prepare_for_ar(self, mesh_path):
+            return {"verified": True}
+
+    monkeypatch.setattr(projects_api, "mesh_client", FakeMeshClient())
+
+    response = client.post(f"/projects/{project_id}/ar")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert set(body) == {"status", "message", "data", "error", "timestamp"}
+    assert body["status"] == "error"
+    assert "glb_path" in body["message"]
+    assert db_session[0].query(Log).count() == 0
+
+
 def test_mesh_client_uses_review5_mesh_endpoints(monkeypatch):
     client = MeshClient(base_url="http://mesh.test")
     calls = []
@@ -298,9 +354,11 @@ def test_mesh_client_uses_review5_mesh_endpoints(monkeypatch):
 
     assert asyncio.run(client.export_blender("projects/1/mesh.obj")) == {"ok": True}
     assert asyncio.run(client.prepare_for_printing("projects/1/mesh.obj")) == {"ok": True}
+    assert asyncio.run(client.prepare_for_ar("projects/1/mesh.obj")) == {"ok": True}
     assert calls == [
         ("/blender", {"mesh_path": "projects/1/mesh.obj"}),
         ("/printing", {"mesh_path": "projects/1/mesh.obj"}),
+        ("/ar", {"mesh_path": "projects/1/mesh.obj"}),
     ]
 
 

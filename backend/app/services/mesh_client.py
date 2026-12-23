@@ -177,6 +177,10 @@ class MeshClient:
         """Ask the Mesh layer to analyze a shared mesh for 3D printing."""
         return await self._post("/printing", {"mesh_path": mesh_path})
 
+    async def prepare_for_ar(self, mesh_path: str) -> dict[str, Any]:
+        """Ask the Mesh layer to generate an AR-ready GLB."""
+        return await self._post("/ar", {"mesh_path": mesh_path})
+
     async def recommend_materials(self, object_category: str) -> list[dict[str, Any]]:
         recommendations = await self._post_list(
             "/materials", {"object_category": object_category}

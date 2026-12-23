@@ -14,6 +14,7 @@ from mesh.api.routes_materials import router as materials_router
 from mesh.api.routes_prompt_edit import router as prompt_edit_router
 from mesh.api.routes_blender import router as blender_router
 from mesh.api.routes_printing import router as printing_router
+from mesh.api.routes_ar import router as ar_router
 
 
 app = FastAPI(title="Mesh Layer", version="0.1.0")
@@ -28,6 +29,7 @@ app.include_router(materials_router)
 app.include_router(prompt_edit_router)
 app.include_router(blender_router)
 app.include_router(printing_router)
+app.include_router(ar_router)
 
 
 @app.exception_handler(RequestValidationError)
