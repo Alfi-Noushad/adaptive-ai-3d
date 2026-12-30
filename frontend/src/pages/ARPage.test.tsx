@@ -10,9 +10,10 @@ vi.mock('../services/arService', () => ({
 
 import { getARAsset } from '../services/arService'
 
-function renderPage(projectId = '42') {
+function renderPage(projectId = '42', search = '') {
+  window.history.replaceState({}, '', `/ar/${projectId}${search}`)
   return render(
-    <MemoryRouter initialEntries={[`/ar/${projectId}`]}>
+    <MemoryRouter initialEntries={[`/ar/${projectId}${search}`]}>
       <Routes>
         <Route path="/ar/:projectId" element={<ARPage />} />
       </Routes>
@@ -23,6 +24,7 @@ function renderPage(projectId = '42') {
 describe('ARPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.history.replaceState({}, '', '/')
   })
 
   it('shows a loading skeleton first', () => {
@@ -112,7 +114,7 @@ describe('ARPage', () => {
     const viewInARLink = await screen.findByRole('link', { name: 'View in AR with Scene Viewer' })
     expect(viewInARLink.getAttribute('href')).toContain('intent://arvr.google.com/scene-viewer/1.0?')
     expect(viewInARLink.getAttribute('href')).toContain('package=com.google.android.googlequicksearchbox')
-    fireEvent.click(screen.getByRole('button', { name: 'Try AR in this browser' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View in AR' }))
     expect(viewer.getAttribute('ar-modes')).toBe('webxr')
     expect(activateAR).not.toHaveBeenCalled()
     expect(await screen.findByRole('alert')).toHaveTextContent('does not report WebXR AR support')
@@ -144,7 +146,7 @@ describe('ARPage', () => {
     Object.defineProperty(viewer, 'canActivateAR', { value: true })
     Object.defineProperty(viewer, 'activateAR', { value: activateAR })
     fireEvent.load(viewer)
-    fireEvent.click(await screen.findByRole('button', { name: 'Try AR in this browser' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'View in AR' }))
 
     expect(viewer.getAttribute('ar-modes')).toBe('webxr')
     expect(activateAR).toHaveBeenCalledOnce()
