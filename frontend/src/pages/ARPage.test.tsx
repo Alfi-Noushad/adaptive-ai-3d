@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ARPage from './ARPage'
@@ -77,9 +77,76 @@ describe('ARPage', () => {
     expect(
       container.querySelector('model-viewer')?.getAttribute('src'),
     ).toBe('http://localhost:8000/mesh-assets/projects/42/mesh_ar.glb')
+    expect(
+      container.querySelector('model-viewer')?.getAttribute('ar-modes'),
+    ).toBe('webxr')
     expect(screen.getByText('Asset size: 3.2 MB')).toBeInTheDocument()
     expect(
-      screen.getByText(/USDZ is not available/i),
-    ).toBeInTheDocument()
+      screen.queryByText(/iPhone|USDZ/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows Android AR setup links when the viewer reports AR unavailable', async () => {
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Linux; Android 13; SM-A226B) Chrome/120.0.0.0 Mobile',
+    })
+    vi.mocked(getARAsset).mockResolvedValue({
+      ar_asset_url: '/mesh-assets/projects/42/mesh_ar.glb',
+    })
+
+    const { container } = renderPage()
+    const viewer = await waitFor(() => {
+      const element = container.querySelector('model-viewer')
+      expect(element).not.toBeNull()
+      return element as HTMLElement & {
+        activateAR?: () => Promise<void>
+        canActivateAR?: boolean
+      }
+    })
+    Object.defineProperty(viewer, 'canActivateAR', { value: false })
+    const activateAR = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(viewer, 'activateAR', { value: activateAR })
+    fireEvent.load(viewer)
+
+    const viewInARLink = await screen.findByRole('link', { name: 'View in AR with Scene Viewer' })
+    expect(viewInARLink.getAttribute('href')).toContain('intent://arvr.google.com/scene-viewer/1.0?')
+    expect(viewInARLink.getAttribute('href')).toContain('package=com.google.android.googlequicksearchbox')
+    fireEvent.click(screen.getByRole('button', { name: 'Try AR in this browser' }))
+    expect(viewer.getAttribute('ar-modes')).toBe('webxr')
+    expect(activateAR).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('does not report WebXR AR support')
+    expect(await screen.findByRole('link', { name: 'Google Play Services for AR' }))
+      .toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=com.google.ar.core')
+    expect(screen.getByRole('link', { name: 'Google app' }))
+      .toHaveAttribute('href', 'https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox')
+  })
+
+  it('starts browser WebXR only when the model viewer reports support', async () => {
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Linux; Android 13; SM-A226B) Chrome/120.0.0.0 Mobile',
+    })
+    vi.mocked(getARAsset).mockResolvedValue({
+      ar_asset_url: '/mesh-assets/projects/42/mesh_ar.glb',
+    })
+
+    const { container } = renderPage()
+    const viewer = await waitFor(() => {
+      const element = container.querySelector('model-viewer')
+      expect(element).not.toBeNull()
+      return element as HTMLElement & {
+        activateAR?: () => Promise<void>
+        canActivateAR?: boolean
+      }
+    })
+    const activateAR = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(viewer, 'canActivateAR', { value: true })
+    Object.defineProperty(viewer, 'activateAR', { value: activateAR })
+    fireEvent.load(viewer)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try AR in this browser' }))
+
+    expect(viewer.getAttribute('ar-modes')).toBe('webxr')
+    expect(activateAR).toHaveBeenCalledOnce()
   })
 })
