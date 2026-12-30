@@ -1,3 +1,4 @@
+import mimetypes
 import os
 import logging
 from pathlib import Path
@@ -83,10 +84,23 @@ app.include_router(jobs_router)
 app.include_router(analyze_router)
 app.include_router(benchmark_router)
 
+# Register glTF MIME types so StaticFiles does not fall back to text/plain,
+# which causes Android Scene Viewer to reject .glb downloads.
+mimetypes.add_type("model/gltf-binary", ".glb")
+mimetypes.add_type("model/gltf+json", ".gltf")
+
+
+class _MeshAssetStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Access-Control-Allow-Origin", "*")
+        return response
+
+
 # Mesh and backend containers share this directory through the compose volume.
 # Locally it resolves to the repository's storage directory, also used by Mesh.
 mesh_storage_root = Path(
     os.getenv("MESH_STORAGE_ROOT", str(Path(__file__).resolve().parents[2] / "storage"))
 ).resolve()
 mesh_storage_root.mkdir(parents=True, exist_ok=True)
-app.mount("/mesh-assets", StaticFiles(directory=str(mesh_storage_root)), name="mesh-assets")
+app.mount("/mesh-assets", _MeshAssetStaticFiles(directory=str(mesh_storage_root)), name="mesh-assets")

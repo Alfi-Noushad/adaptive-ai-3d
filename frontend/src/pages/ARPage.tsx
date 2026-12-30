@@ -26,13 +26,19 @@ function resolveAssetUrl(url: string): string {
   return new URL(url, api.defaults.baseURL).toString()
 }
 
-function sceneViewerIntent(modelUrl: string, fallbackUrl: string, title: string): string {
-  const params = new URLSearchParams({
-    file: modelUrl,
-    mode: 'ar_preferred',
-    title,
-  })
-  return `intent://arvr.google.com/scene-viewer/1.0?${params.toString()}#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`
+function sceneViewerIntent(
+  modelUrl: string,
+  fallbackUrl: string,
+  title: string,
+  pkg = 'com.google.android.googlequicksearchbox',
+  mode = 'ar_preferred',
+): string {
+  const query = [
+    `file=${encodeURIComponent(modelUrl)}`,
+    `mode=${encodeURIComponent(mode)}`,
+    `title=${encodeURIComponent(title)}`,
+  ].join('&')
+  return `intent://arvr.google.com/scene-viewer/1.0?${query}#Intent;scheme=https;package=${pkg};action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`
 }
 
 export default function ARPage() {
@@ -141,8 +147,10 @@ export default function ARPage() {
     }
   }
 
+  let content: React.ReactNode
+
   if (pageState.type === 'loading') {
-    return (
+    content = (
       <main className="grid min-h-screen place-items-center bg-slate-950 px-4">
         <section
           aria-live="polite"
@@ -156,10 +164,8 @@ export default function ARPage() {
         </section>
       </main>
     )
-  }
-
-  if (pageState.type === 'error') {
-    return (
+  } else if (pageState.type === 'error') {
+    content = (
       <main className="grid min-h-screen place-items-center bg-slate-950 px-4 text-white">
         <section
           role="alert"
@@ -186,94 +192,95 @@ export default function ARPage() {
         </section>
       </main>
     )
+  } else {
+    const asset = pageState.asset
+    const glbUrl = resolveAssetUrl(asset.ar_asset_url as string)
+    const sizeBytes = asset.file_size_bytes ?? asset.size_bytes
+    const sizeLabel = typeof sizeBytes === 'number' ? formatBytes(sizeBytes) : ''
+
+    content = (
+      <main className="min-h-screen bg-slate-950 px-3 py-4 text-white sm:px-6">
+        <section className="mx-auto w-full max-w-3xl">
+          <div className="mb-3 flex items-center gap-2">
+            <FiBox aria-hidden="true" />
+            <h1 className="text-lg font-semibold">View on phone</h1>
+          </div>
+
+          {React.createElement('model-viewer', {
+            ref: viewerRef,
+            src: glbUrl,
+            ar: true,
+            'ar-modes': 'webxr',
+            'camera-controls': true,
+            'shadow-intensity': '1',
+            'touch-action': 'pan-y',
+            alt: `3D model for project ${projectId}`,
+            className: 'ar-model-viewer h-[70vh] min-h-[420px] w-full rounded-2xl bg-slate-900',
+          })}
+
+          {isAndroid && (
+            <Button
+              type="button"
+              className="mt-3 w-full"
+              onClick={activateBrowserAR}
+            >
+              View in AR
+            </Button>
+          )}
+
+          {isAndroid && (
+            <a
+              href={sceneViewerIntent(glbUrl, window.location.href, `Project ${projectId}`)}
+              className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-md border border-white/20 px-6 text-sm font-medium text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              View in AR with Scene Viewer
+            </a>
+          )}
+
+          {arLaunchError && (
+            <p role="alert" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
+              {arLaunchError}
+            </p>
+          )}
+
+          {arSupported === false && (
+            <p role="status" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
+              This browser did not expose its built-in AR launch button.
+              {isAndroid ? (
+                <>
+                  {' '}Try Scene Viewer above, or use browser AR if WebXR is supported. Make sure Chrome is up to date and both{' '}
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.google.ar.core"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    Google Play Services for AR
+                  </a>{' '}
+                  and the{' '}
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    Google app
+                  </a>{' '}
+                  are installed and up to date. Reload this page after any update.
+                </>
+              ) : (
+                ' Browser AR requires a supported device and browser.'
+              )}
+              {' '}The 3D model still works here.
+            </p>
+          )}
+          {sizeLabel && (
+            <p className="mt-2 text-xs text-slate-500">Asset size: {sizeLabel}</p>
+          )}
+        </section>
+      </main>
+    )
   }
 
-  const asset = pageState.asset
-  const glbUrl = resolveAssetUrl(asset.ar_asset_url as string)
-  const sizeBytes = asset.file_size_bytes ?? asset.size_bytes
-  const sizeLabel = typeof sizeBytes === 'number' ? formatBytes(sizeBytes) : ''
-
-  return (
-    <main className="min-h-screen bg-slate-950 px-3 py-4 text-white sm:px-6">
-      <section className="mx-auto w-full max-w-3xl">
-        <div className="mb-3 flex items-center gap-2">
-          <FiBox aria-hidden="true" />
-          <h1 className="text-lg font-semibold">View on phone</h1>
-        </div>
-
-        {React.createElement('model-viewer', {
-          ref: viewerRef,
-          src: glbUrl,
-          ar: '',
-          'ar-modes': 'webxr',
-          'camera-controls': '',
-          'shadow-intensity': '1',
-          'touch-action': 'pan-y',
-          alt: `3D model for project ${projectId}`,
-          className: 'ar-model-viewer h-[70vh] min-h-[420px] w-full rounded-2xl bg-slate-900',
-        })}
-
-        {isAndroid && (
-          <a
-            href={sceneViewerIntent(glbUrl, window.location.href, `Project ${projectId}`)}
-            className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            View in AR with Scene Viewer
-          </a>
-        )}
-
-        {isAndroid && (
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-3 w-full border-white/20 text-white"
-            onClick={activateBrowserAR}
-          >
-            Try AR in this browser
-          </Button>
-        )}
-
-        {arLaunchError && (
-          <p role="alert" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
-            {arLaunchError}
-          </p>
-        )}
-
-        {arSupported === false && (
-          <p role="status" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
-            This browser did not expose its built-in AR launch button.
-            {isAndroid ? (
-              <>
-                {' '}Try Scene Viewer above, or use browser AR if WebXR is supported. Make sure Chrome is up to date and both{' '}
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.google.ar.core"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline"
-                >
-                  Google Play Services for AR
-                </a>{' '}
-                and the{' '}
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline"
-                >
-                  Google app
-                </a>{' '}
-                are installed and up to date. Reload this page after any update.
-              </>
-            ) : (
-              ' Browser AR requires a supported device and browser.'
-            )}
-            {' '}The 3D model still works here.
-          </p>
-        )}
-        {sizeLabel && (
-          <p className="mt-2 text-xs text-slate-500">Asset size: {sizeLabel}</p>
-        )}
-      </section>
-    </main>
-  )
+  return content
 }
