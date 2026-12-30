@@ -10,6 +10,11 @@ type ARPageState =
   | { type: 'error'; message: string; invalidLink?: boolean }
   | { type: 'success'; asset: ARAssetData }
 
+type ARModelViewer = HTMLElement & {
+  canActivateAR?: boolean
+  activateAR?: () => void | Promise<void>
+}
+
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -21,8 +26,18 @@ function resolveAssetUrl(url: string): string {
   return new URL(url, api.defaults.baseURL).toString()
 }
 
+function sceneViewerIntent(modelUrl: string, fallbackUrl: string, title: string): string {
+  const params = new URLSearchParams({
+    file: modelUrl,
+    mode: 'ar_preferred',
+    title,
+  })
+  return `intent://arvr.google.com/scene-viewer/1.0?${params.toString()}#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`
+}
+
 export default function ARPage() {
   const { projectId = '' } = useParams()
+  const isAndroid = /Android/i.test(navigator.userAgent)
   const [pageState, setPageState] = useState<ARPageState>(
     projectId.trim()
       ? { type: 'loading' }
@@ -34,7 +49,8 @@ export default function ARPage() {
   )
   const [refresh, setRefresh] = useState(0)
   const [arSupported, setArSupported] = useState<boolean | null>(null)
-  const viewerRef = useRef<HTMLElement | null>(null)
+  const [arLaunchError, setArLaunchError] = useState<string | null>(null)
+  const viewerRef = useRef<ARModelViewer | null>(null)
 
   useEffect(() => {
     let active = true
@@ -80,9 +96,7 @@ export default function ARPage() {
   useEffect(() => {
     if (pageState.type !== 'success') return
 
-    const viewer = viewerRef.current as (HTMLElement & {
-      canActivateAR?: boolean
-    }) | null
+    const viewer = viewerRef.current
     if (!viewer) return
 
     function updateSupport() {
@@ -93,8 +107,39 @@ export default function ARPage() {
     }
 
     viewer.addEventListener('load', updateSupport)
-    return () => viewer.removeEventListener('load', updateSupport)
+    viewer.addEventListener('ar-status', updateSupport)
+    updateSupport()
+    return () => {
+      viewer.removeEventListener('load', updateSupport)
+      viewer.removeEventListener('ar-status', updateSupport)
+    }
   }, [pageState])
+
+  function activateBrowserAR() {
+    setArLaunchError(null)
+    const viewer = viewerRef.current
+    if (!viewer?.activateAR) {
+      setArLaunchError('This browser does not support WebXR AR. Try opening the page in Chrome.')
+      return
+    }
+    if (viewer.canActivateAR !== true) {
+      setArLaunchError('This phone or browser does not report WebXR AR support. Try Chrome with Google Play Services for AR updated.')
+      return
+    }
+
+    try {
+      const result = viewer.activateAR()
+      void Promise.resolve(result).catch((cause: unknown) => {
+        setArLaunchError(cause instanceof Error
+          ? `Browser AR could not start: ${cause.message}`
+          : 'Browser AR could not start. Check that this phone and browser support ARCore.')
+      })
+    } catch (cause: unknown) {
+      setArLaunchError(cause instanceof Error
+        ? `Browser AR could not start: ${cause.message}`
+        : 'Browser AR could not start. Check that this phone and browser support ARCore.')
+    }
+  }
 
   if (pageState.type === 'loading') {
     return (
@@ -145,7 +190,6 @@ export default function ARPage() {
 
   const asset = pageState.asset
   const glbUrl = resolveAssetUrl(asset.ar_asset_url as string)
-  const iosUrl = asset.ios_src || asset.usdz_asset_url
   const sizeBytes = asset.file_size_bytes ?? asset.size_bytes
   const sizeLabel = typeof sizeBytes === 'number' ? formatBytes(sizeBytes) : ''
 
@@ -160,24 +204,70 @@ export default function ARPage() {
         {React.createElement('model-viewer', {
           ref: viewerRef,
           src: glbUrl,
-          ...(iosUrl ? { 'ios-src': resolveAssetUrl(iosUrl) } : {}),
           ar: '',
-          'ar-modes': 'webxr scene-viewer quick-look',
+          'ar-modes': 'webxr',
           'camera-controls': '',
           'shadow-intensity': '1',
           'touch-action': 'pan-y',
           alt: `3D model for project ${projectId}`,
-          className: 'h-[70vh] min-h-[420px] w-full rounded-2xl bg-slate-900',
+          className: 'ar-model-viewer h-[70vh] min-h-[420px] w-full rounded-2xl bg-slate-900',
         })}
+
+        {isAndroid && (
+          <a
+            href={sceneViewerIntent(glbUrl, window.location.href, `Project ${projectId}`)}
+            className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            View in AR with Scene Viewer
+          </a>
+        )}
+
+        {isAndroid && (
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-3 w-full border-white/20 text-white"
+            onClick={activateBrowserAR}
+          >
+            Try AR in this browser
+          </Button>
+        )}
+
+        {arLaunchError && (
+          <p role="alert" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
+            {arLaunchError}
+          </p>
+        )}
 
         {arSupported === false && (
           <p role="status" className="mt-3 rounded-lg bg-slate-900 p-3 text-sm text-slate-300">
-            AR is not supported on this device. You can still use the regular 3D view and camera controls.
-          </p>
-        )}
-        {!iosUrl && (
-          <p className="mt-3 text-sm text-slate-400">
-            USDZ is not available for this asset. iPhone users may use the GLB in Scene Viewer-compatible browsers.
+            This browser did not expose its built-in AR launch button.
+            {isAndroid ? (
+              <>
+                {' '}Try Scene Viewer above, or use browser AR if WebXR is supported. Make sure Chrome is up to date and both{' '}
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.google.ar.core"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  Google Play Services for AR
+                </a>{' '}
+                and the{' '}
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline"
+                >
+                  Google app
+                </a>{' '}
+                are installed and up to date. Reload this page after any update.
+              </>
+            ) : (
+              ' Browser AR requires a supported device and browser.'
+            )}
+            {' '}The 3D model still works here.
           </p>
         )}
         {sizeLabel && (

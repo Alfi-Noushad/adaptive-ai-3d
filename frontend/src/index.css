@@ -53,3 +53,7 @@
     font-family: ui-sans-serif, system-ui, sans-serif;
   }
 }
+
+.ar-model-viewer::part(default-ar-button) {
+  display: none;
+}

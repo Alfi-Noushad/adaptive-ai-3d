@@ -1,6 +1,8 @@
 import axios, { AxiosError } from 'axios'
 import type { ApiEnvelope } from '../types/api'
 
+const configuredApiBaseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+
 export class ApiRequestError extends Error {
   statusCode?: number
 
@@ -12,7 +14,7 @@ export class ApiRequestError extends Error {
 }
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
+  baseURL: new URL(configuredApiBaseURL, window.location.origin).toString(),
   timeout: 30_000,
 })
 
@@ -29,7 +31,7 @@ api.interceptors.response.use(
       const baseURL = error.config?.baseURL || api.defaults.baseURL || 'the configured API URL'
       return Promise.reject(new ApiRequestError(error.code === 'ECONNABORTED'
         ? `The API at ${baseURL} timed out. Please try again.`
-        : `Cannot reach the API at ${baseURL}. Check CORS and VITE_API_BASE_URL.`, undefined))
+        : `Cannot reach the API at ${baseURL}. Make sure the app is running and, on a phone, open the current HTTPS link printed by run_app.sh.`, undefined))
     }
     const payload = error.response.data
     const detail = (payload as unknown as { detail?: string })?.detail

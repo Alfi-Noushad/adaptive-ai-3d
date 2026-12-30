@@ -1,1 +1,1 @@
-export const AR_ASSET_PROJECT_PATH = '/projects/{projectId}'
+export const AR_PREPARATION_PROJECT_PATH = '/projects/{projectId}/ar'
